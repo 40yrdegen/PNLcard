@@ -3,15 +3,9 @@
 import { useState, type CSSProperties, type Ref } from "react";
 import { BRAND, COLOR, HANDLE, SITE_HOST } from "@/lib/brand";
 import { chainLine } from "@/lib/chains";
-import {
-  formatCount,
-  formatEth,
-  formatPct,
-  formatSignedEth,
-  formatUsdFromWei,
-} from "@/lib/money";
+import { formatCount, formatEth, formatPct, formatSignedEth, formatUsdFromWei } from "@/lib/money";
 import type { PnlCard } from "@/lib/types";
-import { BrandMark } from "@/components/wordmark";
+import { BrandMark, Wordmark } from "@/components/wordmark";
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 675;
@@ -33,73 +27,67 @@ export function PnlCardView({
   cardRef?: Ref<HTMLDivElement>;
   hideImage?: boolean;
 }) {
-  const floor = card.floor ? `${formatEth(BigInt(card.floor.wei))} ETH` : "Unavailable";
   const usd = card.ethUsd;
   const total = card.totalWei == null ? null : BigInt(card.totalWei);
   const tone = toneFor(total);
+  const floorText = card.floor ? `${formatEth(BigInt(card.floor.wei))} ETH` : "Unavailable";
+  const avgText = card.bought.avgWei ? `${formatEth(BigInt(card.bought.avgWei))} ETH` : "—";
 
   return (
     <div ref={cardRef} id="pnl-card" style={cardFrameStyle} className="relative overflow-hidden">
-      <div className="relative flex h-full flex-col px-10 py-8">
-        <div className="flex min-h-0 flex-1 gap-8">
-          <div className="flex w-[340px] shrink-0 flex-col">
-            <div className="flex items-center gap-4">
-              <CollectionMark name={card.collection.name} imageUrl={hideImage ? null : card.collection.imageUrl} />
-              <div className="min-w-0">
-                <h2 className="font-display text-[30px] leading-[0.95] font-extrabold tracking-[-0.04em]">
-                  {card.collection.name}
-                </h2>
-                <p className="mt-2 text-[15px] text-[#b7c4b4]">
-                  {chainLine(card.collection.chains)}
-                </p>
-                <p className="mt-1 font-mono text-[14px] text-[#d6ff4a]">Floor {floor}</p>
-              </div>
-            </div>
-            <p className="mt-5 font-mono text-[22px] tracking-tight">{card.wallet.short}</p>
-            <div className="mt-auto grid gap-3">
-              <Stat
-                label="Bought"
-                count={card.bought.count}
-                eth={card.bought.spentWei}
-                detail={card.bought.avgWei ? `avg ${formatEth(BigInt(card.bought.avgWei))}` : "no priced buys"}
-              />
-              <Stat label="Sold" count={card.sold.count} eth={card.sold.receivedWei} detail="received" />
-              <Stat
-                label="Holding"
-                count={card.held.count}
-                eth={card.held.valueWei}
-                detail={card.floor ? "at floor" : "floor unavailable"}
-              />
-            </div>
-          </div>
+      <div className="relative flex h-full flex-col px-12 py-8">
+        <header className="flex items-center justify-between">
+          <Wordmark mark={32} />
+          <p className="font-mono text-[18px] tracking-normal text-[#d6ff4a]">{card.wallet.short}</p>
+        </header>
 
-          <div className="flex min-w-0 flex-1 flex-col justify-center">
-            <p className="font-mono text-[13px] tracking-[0.28em] text-[#d6ff4a]">TOTAL PNL</p>
-            <p className="mt-2 font-display text-[104px] leading-[0.88] font-extrabold tracking-[-0.05em]" style={{ color: tone }}>
-              {total == null ? "—" : formatSignedEth(total)}
-            </p>
-            <p className="mt-3 font-mono text-[22px] text-[#c5d0c2]">ETH</p>
-            <div className="mt-4 flex flex-wrap items-end gap-x-8 gap-y-2">
-              <p className="font-display text-[52px] leading-none font-extrabold tracking-[-0.04em]" style={{ color: tone }}>
-                {formatPct(card.roiPct)}
-              </p>
-              <p className="pb-1 font-mono text-[28px]" style={{ color: tone }}>
-                {total != null && usd != null ? formatUsdFromWei(total, usd) : "ROI"}
-              </p>
-            </div>
-            <div className="mt-8 grid grid-cols-2 gap-6">
-              <SmallPnl label="Realized" wei={card.realizedWei} usd={usd} />
-              <SmallPnl label="Unrealized" wei={card.unrealizedWei} usd={usd} />
-            </div>
+        <div className="mt-6 flex items-center gap-5">
+          <CollectionMark name={card.collection.name} imageUrl={hideImage ? null : card.collection.imageUrl} />
+          <div className="min-w-0">
+            <h2 className="font-display text-[40px] leading-none font-semibold tracking-normal">
+              {card.collection.name}
+            </h2>
+            <p className="mt-2 text-[16px] tracking-normal text-[#b7c4b4]">{chainLine(card.collection.chains)}</p>
           </div>
         </div>
 
-        <footer className="mt-5 flex items-end justify-between gap-6">
-          <p className="max-w-[620px] text-[14px] leading-5 text-[#93a394]">
+        <div className="mt-auto flex items-end justify-between gap-12">
+          <div className="min-w-0">
+            <p className="font-mono text-[13px] tracking-[0.16em] text-[#d6ff4a]">TOTAL PNL</p>
+            <p
+              className="mt-2 font-display text-[76px] leading-none font-medium tracking-normal"
+              style={{ color: tone }}
+            >
+              {total == null ? "—" : formatSignedEth(total)}
+              <span className="ml-3 text-[28px] font-medium tracking-normal">ETH</span>
+            </p>
+            <p className="mt-4 font-display text-[36px] leading-none font-medium tracking-normal" style={{ color: tone }}>
+              {formatPct(card.roiPct)}
+            </p>
+            <p className="mt-2 font-mono text-[22px] tracking-normal" style={{ color: tone }}>
+              {total != null && usd != null ? formatUsdFromWei(total, usd) : "USD unavailable"}
+            </p>
+          </div>
+
+          <div className="w-[380px] shrink-0">
+            <StatRow label="Bought" primary={formatCount(card.bought.count)} secondary={`${formatEth(BigInt(card.bought.spentWei))} ETH spent`} />
+            <StatRow label="Sold" primary={formatCount(card.sold.count)} secondary={`${formatEth(BigInt(card.sold.receivedWei))} ETH received`} />
+            <StatRow
+              label="Held"
+              primary={formatCount(card.held.count)}
+              secondary={card.held.valueWei == null ? "value unavailable" : `${formatEth(BigInt(card.held.valueWei))} ETH at floor`}
+            />
+            <StatRow label="Floor" primary={floorText} />
+            <StatRow label="Avg cost" primary={avgText} />
+          </div>
+        </div>
+
+        <footer className="mt-6 flex items-end justify-between gap-8 border-t border-[#d6ff4a]/20 pt-4">
+          <p className="max-w-[640px] text-[14px] leading-5 tracking-normal text-[#93a394]">
             {card.cardNote ?? "Marked at the collection floor. Not financial advice."}
           </p>
-          <div className="shrink-0 text-right font-mono text-[13px] leading-5 text-[#93a394]">
-            <p className="font-display text-[15px] font-extrabold tracking-[-0.03em] text-[#d6ff4a]">{BRAND}</p>
+          <div className="shrink-0 text-right font-mono text-[13px] leading-5 tracking-normal text-[#93a394]">
+            <p className="font-display text-[15px] font-semibold tracking-normal text-[#d6ff4a]">{BRAND}</p>
             <p>{HANDLE}</p>
             <p>{SITE_HOST}</p>
           </div>
@@ -115,19 +103,19 @@ export function EmptyCard({ loading }: { loading: boolean }) {
       <div className="flex h-full flex-col justify-between px-12 py-10">
         <div className="flex items-center gap-3">
           <BrandMark size={36} />
-          <p className="font-display text-[28px] font-extrabold tracking-[-0.04em]">
+          <p className="font-display text-[28px] font-semibold tracking-normal">
             <span className="text-[#d6ff4a]">40yr</span>degen <span className="text-[#93a394]">PnL</span>
           </p>
         </div>
         <div>
-          <p className="max-w-[760px] font-display text-[64px] leading-[0.92] font-extrabold tracking-[-0.05em]">
+          <p className="max-w-[760px] font-display text-[64px] leading-none font-medium tracking-normal">
             {loading ? "Reading the market." : "One wallet. One collection."}
           </p>
-          <p className="mt-4 text-[18px] text-[#b7c4b4]">
+          <p className="mt-4 text-[18px] tracking-normal text-[#b7c4b4]">
             {loading ? "Sales, mints, holdings, and the floor." : "Profit in green. Loss in red."}
           </p>
         </div>
-        <p className="font-mono text-[14px] text-[#93a394]">
+        <p className="font-mono text-[14px] tracking-normal text-[#93a394]">
           {HANDLE} · {SITE_HOST}
         </p>
       </div>
@@ -141,7 +129,7 @@ function CollectionMark({ name, imageUrl }: { name: string; imageUrl: string | n
   if (!imageUrl || failed) {
     return (
       <div
-        className="flex h-[92px] w-[92px] shrink-0 items-center justify-center rounded-2xl bg-[#1a241c] font-display text-[40px] font-extrabold text-[#d6ff4a]"
+        className="flex h-[88px] w-[88px] shrink-0 items-center justify-center rounded-2xl bg-[#1a241c] font-display text-[36px] font-semibold tracking-normal text-[#d6ff4a]"
         style={{ boxShadow: "inset 0 0 0 1px rgba(214,255,74,0.45)" }}
       >
         {letter}
@@ -156,48 +144,20 @@ function CollectionMark({ name, imageUrl }: { name: string; imageUrl: string | n
       alt=""
       crossOrigin="anonymous"
       onError={() => setFailed(true)}
-      className="h-[92px] w-[92px] shrink-0 rounded-2xl object-cover"
+      className="h-[88px] w-[88px] shrink-0 rounded-2xl object-cover"
       style={{ boxShadow: "0 0 0 1px rgba(214,255,74,0.55)" }}
     />
   );
 }
 
-function Stat({
-  label,
-  count,
-  eth,
-  detail,
-}: {
-  label: string;
-  count: string;
-  eth: string | null;
-  detail: string;
-}) {
-  const wei = eth == null ? null : BigInt(eth);
+function StatRow({ label, primary, secondary }: { label: string; primary: string; secondary?: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 border-t border-[#d6ff4a]/15 pt-2">
-      <p className="font-mono text-[11px] tracking-[0.18em] text-[#93a394] uppercase">{label}</p>
-      <p className="text-right font-mono text-[15px]">
-        {formatCount(count)}
-        <span className="text-[#b7c4b4]"> · {wei == null ? "—" : `${formatEth(wei)} ETH`}</span>
-        <span className="mt-0.5 block text-[12px] text-[#93a394]">{detail}</span>
-      </p>
-    </div>
-  );
-}
-
-function SmallPnl({ label, wei, usd }: { label: string; wei: string | null; usd: number | null }) {
-  const value = wei == null ? null : BigInt(wei);
-  const tone = toneFor(value);
-  return (
-    <div>
-      <p className="font-mono text-[11px] tracking-[0.18em] text-[#93a394] uppercase">{label}</p>
-      <p className="mt-1 font-mono text-[26px] leading-none" style={{ color: tone }}>
-        {value == null ? "—" : formatSignedEth(value)}
-      </p>
-      <p className="mt-1 font-mono text-[13px] text-[#93a394]">
-        {value != null && usd != null ? formatUsdFromWei(value, usd) : "ETH"}
-      </p>
+    <div className="flex items-baseline justify-between gap-6 border-b border-[#d6ff4a]/15 py-2">
+      <p className="font-mono text-[12px] tracking-[0.14em] text-[#93a394] uppercase">{label}</p>
+      <div className="text-right">
+        <p className="font-mono text-[18px] leading-none tracking-normal text-[#f4f7ef]">{primary}</p>
+        {secondary ? <p className="mt-1 font-mono text-[13px] tracking-normal text-[#b7c4b4]">{secondary}</p> : null}
+      </div>
     </div>
   );
 }

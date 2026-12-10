@@ -130,7 +130,7 @@ export function PnlExplorer() {
   return (
     <main className="mx-auto flex w-full max-w-[640px] flex-col px-4 py-5">
       <header>
-        <h1 className="font-display text-3xl font-extrabold tracking-[-0.04em] text-[#f4f7ef]">
+        <h1 className="font-display text-3xl font-semibold tracking-normal text-[#f4f7ef]">
           What did this wallet make?
         </h1>
         <p className="mt-2 text-sm leading-6 text-[#b7c4b4]">

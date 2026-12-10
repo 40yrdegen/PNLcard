@@ -4,7 +4,7 @@ export function BrandMark({ size = 28 }: { size?: number }) {
   return (
     <span
       aria-hidden="true"
-      className="inline-flex shrink-0 items-center justify-center rounded-[22%] font-display leading-none font-extrabold tracking-[-0.07em]"
+      className="inline-flex shrink-0 items-center justify-center rounded-[22%] font-display leading-none font-semibold tracking-normal"
       style={{
         width: size,
         height: size,
@@ -20,7 +20,7 @@ export function BrandMark({ size = 28 }: { size?: number }) {
 
 export function Wordmark({ mark = 28, className = "" }: { mark?: number; className?: string }) {
   return (
-    <span className={`inline-flex items-center gap-2 font-display text-[1.15rem] leading-none font-extrabold tracking-[-0.04em] ${className}`}>
+    <span className={`inline-flex items-center gap-2 font-display text-[1.15rem] leading-none font-semibold tracking-normal ${className}`}>
       <BrandMark size={mark} />
       <span>
         <span style={{ color: COLOR.lime }}>40yr</span>
