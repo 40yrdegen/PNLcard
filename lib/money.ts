@@ -62,21 +62,6 @@ export function formatPct(pct: string | null): string {
   return `${negative ? "−" : "+"}${absolute}%`;
 }
 
-export function formatUsdFromWei(wei: bigint, ethUsd: number): string {
-  const negative = wei < 0n;
-  const absolute = negative ? -wei : wei;
-  const usd = (Number(absolute) / 1e18) * ethUsd;
-  const formatted = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(usd);
-  if (wei > 0n) return `+${formatted}`;
-  if (negative) return `−${formatted}`;
-  return formatted;
-}
-
 export function roiPercent(total: bigint, capital: bigint): string | null {
   if (capital <= 0n) return null;
   const negative = total < 0n;

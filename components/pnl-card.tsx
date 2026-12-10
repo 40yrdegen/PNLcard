@@ -3,7 +3,7 @@
 import { useState, type CSSProperties, type Ref } from "react";
 import { BRAND, COLOR, HANDLE, SITE_HOST } from "@/lib/brand";
 import { chainLine } from "@/lib/chains";
-import { formatCount, formatEth, formatPct, formatSignedEth, formatUsdFromWei } from "@/lib/money";
+import { formatCount, formatEth, formatPct, formatSignedEth } from "@/lib/money";
 import type { PnlCard } from "@/lib/types";
 import { Wordmark } from "@/components/wordmark";
 
@@ -22,19 +22,20 @@ export function PnlCardView({
   card,
   cardRef,
   hideImage = false,
+  elementId = "pnl-card",
 }: {
   card: PnlCard;
   cardRef?: Ref<HTMLDivElement>;
   hideImage?: boolean;
+  elementId?: string;
 }) {
-  const usd = card.ethUsd;
   const total = card.totalWei == null ? null : BigInt(card.totalWei);
   const tone = toneFor(total);
   const floorText = card.floor ? `${formatEth(BigInt(card.floor.wei))} ETH` : "Unavailable";
   const avgText = card.bought.avgWei ? `${formatEth(BigInt(card.bought.avgWei))} ETH` : "—";
 
   return (
-    <div ref={cardRef} id="pnl-card" style={cardFrameStyle} className="relative overflow-hidden">
+    <div ref={cardRef} id={elementId} style={cardFrameStyle} className="relative overflow-hidden">
       <div className="relative flex h-full flex-col px-12 py-8">
         <header className="flex items-center justify-between">
           <Wordmark className="text-[22px]" />
@@ -71,9 +72,10 @@ export function PnlCardView({
             <p className="mt-5 font-display text-[54px] leading-none font-medium tracking-normal whitespace-nowrap" style={{ color: tone }}>
               {formatPct(card.roiPct)}
             </p>
-            <p className="mt-3 font-mono text-[34px] leading-none tracking-normal whitespace-nowrap" style={{ color: tone }}>
-              {total != null && usd != null ? formatUsdFromWei(total, usd) : "USD unavailable"}
-            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <SplitLine label="Unrealised" wei={card.unrealizedWei} />
+              <SplitLine label="Realised" wei={card.realizedWei} />
+            </div>
           </div>
 
           <div className="w-[340px] shrink-0">
@@ -161,6 +163,19 @@ function StatRow({ label, primary, secondary }: { label: string; primary: string
         {secondary ? <p className="mt-1 font-mono text-[13px] tracking-normal text-[#b7c4b4]">{secondary}</p> : null}
       </div>
     </div>
+  );
+}
+
+function SplitLine({ label, wei }: { label: string; wei: string | null }) {
+  const value = wei == null ? null : BigInt(wei);
+  const tone = toneFor(value);
+  return (
+    <p className="flex items-baseline gap-4 whitespace-nowrap">
+      <span className="w-[168px] font-display text-[22px] font-medium tracking-normal text-[#93a394]">{label}</span>
+      <span className="font-display text-[32px] leading-none font-medium tracking-normal" style={{ color: tone }}>
+        {value == null ? "—" : `${formatSignedEth(value)} ETH`}
+      </span>
+    </p>
   );
 }
 

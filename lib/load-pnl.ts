@@ -1,4 +1,3 @@
-import { fetchEthUsd } from "./eth-price";
 import { HttpError } from "./http-error";
 import { listingAskWei } from "./listing";
 import { normalizeActivity } from "./normalize";
@@ -25,10 +24,9 @@ export async function loadPnl(input: {
 }): Promise<PnlCard> {
   const { slug, apiKey } = input;
   const addresses = dedupeAddresses(input.addresses).slice(0, MAX_WALLETS);
-  const [collection, stats, ethSpot, accounts] = await Promise.all([
+  const [collection, stats, accounts] = await Promise.all([
     fetchCollection(slug, apiKey),
     fetchStats(slug, apiKey),
-    fetchEthUsd(),
     mapPool(addresses, OPEN_SEA_CONCURRENCY, async (address) => {
       try {
         const value = await fetchAccountActivity(address, slug, apiKey);
@@ -167,7 +165,6 @@ export async function loadPnl(input: {
             symbol: "ETH",
             source: floorSource,
           },
-    ethUsd: ethSpot ?? collection.ethUsdHint,
     bought: {
       count: result.boughtCount.toString(),
       spentWei: result.spentWei.toString(),

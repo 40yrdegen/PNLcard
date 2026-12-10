@@ -27,7 +27,6 @@ export type CollectionInfo = {
   contracts: Set<string>;
   supply: number | null;
   currencies: EthCurrency[];
-  ethUsdHint: number | null;
 };
 
 export type ActivityPage = {
@@ -296,7 +295,6 @@ function parseCollection(body: Record<string, unknown>, slug: string): Collectio
     contracts,
     supply,
     currencies,
-    ethUsdHint: readEthUsdHint(pricing),
   };
 }
 
@@ -316,21 +314,6 @@ function parseStats(body: Record<string, unknown>): StatsInfo {
   } catch {
     return { floorWei: null, salesCount, source: null };
   }
-}
-
-function readEthUsdHint(pricing: unknown): number | null {
-  if (!pricing || typeof pricing !== "object") return null;
-  const rows = Object.values(pricing as Record<string, unknown>);
-  const preferred = rows.find((row) => symbolOf(row) === "ETH") ?? rows.find((row) => symbolOf(row) === "WETH");
-  if (!preferred || typeof preferred !== "object") return null;
-  const raw = (preferred as { usd_price?: unknown }).usd_price;
-  const amount = typeof raw === "number" ? raw : Number(raw);
-  return Number.isFinite(amount) && amount > 0 ? amount : null;
-}
-
-function symbolOf(value: unknown): string {
-  if (!value || typeof value !== "object") return "";
-  return String((value as { symbol?: unknown }).symbol ?? "").toUpperCase();
 }
 
 function readEvents(body: Record<string, unknown>): { items: RawEvent[]; next: string | null } {

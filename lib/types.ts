@@ -73,7 +73,6 @@ export type PnlCard = {
     symbol: string;
     source: "stats" | "best_ask";
   } | null;
-  ethUsd: number | null;
   bought: {
     count: string;
     spentWei: string;
