@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CARD_HEIGHT, CARD_WIDTH, EmptyCard, PnlCardView } from "@/components/pnl-card";
-import { parseAddress, parseCollectionSlug } from "@/lib/parse";
+import { MAX_WALLETS, parseAddress, parseAddressList, parseCollectionSlug, shortAddress } from "@/lib/parse";
 import type { PnlCard } from "@/lib/types";
 
 export function PnlExplorer() {
-  const [address, setAddress] = useState("");
+  const [wallets, setWallets] = useState<string[]>([]);
+  const [draft, setDraft] = useState("");
   const [collection, setCollection] = useState("");
   const [card, setCard] = useState<PnlCard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -34,10 +35,11 @@ export function PnlExplorer() {
     setCard(null);
     setCopied(false);
     try {
+      const parsedWallets = parseAddressList(addressValue).addresses;
       const params = new URLSearchParams({
-        address: addressValue.trim(),
         collection: collectionValue.trim(),
       });
+      for (const wallet of parsedWallets) params.append("address", wallet);
       const response = await fetch(`/api/pnl?${params.toString()}`, { signal: controller.signal });
       const body = (await response.json().catch(() => null)) as { error?: string } | PnlCard | null;
       if (!response.ok) {
@@ -53,7 +55,8 @@ export function PnlExplorer() {
         previewRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
       const url = new URL(window.location.href);
-      url.searchParams.set("address", addressValue.trim());
+      url.searchParams.delete("address");
+      for (const wallet of parsedWallets) url.searchParams.append("address", wallet);
       url.searchParams.set("collection", collectionValue.trim());
       window.history.replaceState(null, "", url);
     } catch (fetchError) {
@@ -66,12 +69,14 @@ export function PnlExplorer() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const nextAddress = params.get("address") ?? "";
+    const nextAddress = params.getAll("address").join(",");
     const nextCollection = params.get("collection") ?? "";
     if (!nextAddress && !nextCollection) return;
+    const parsed = parseAddressList(nextAddress);
     // The share link is the URL, which exists only after hydration.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAddress(nextAddress);
+    setWallets(parsed.addresses);
+    setDraft("");
     setCollection(nextCollection);
     if (nextAddress && nextCollection) void load(nextAddress, nextCollection);
   }, [load]);
@@ -139,23 +144,64 @@ export function PnlExplorer() {
       </header>
 
       <form
-        className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
+        className="mt-4 flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void load(address, collection);
+          const nextWallets = commitDraft(draft, wallets);
+          setWallets(nextWallets);
+          setDraft("");
+          void load(nextWallets.join(","), collection);
         }}
       >
-        <label className="block">
-          <span className="mb-1.5 block font-mono text-[11px] tracking-[0.18em] text-[#93a394]">WALLET</span>
+        <label className="block sm:col-span-2">
+          <span className="mb-1.5 block font-mono text-[11px] tracking-[0.18em] text-[#93a394]">
+            WALLETS · UP TO {MAX_WALLETS}
+          </span>
+          {wallets.length > 0 ? (
+            <ul className="mb-2 flex flex-wrap gap-2">
+              {wallets.map((wallet) => (
+                <li key={wallet.toLowerCase()}>
+                  <button
+                    type="button"
+                    onClick={() => setWallets((current) => current.filter((item) => item.toLowerCase() !== wallet.toLowerCase()))}
+                    className="rounded-full border border-[#d6ff4a]/40 px-2.5 py-1 font-mono text-[12px] text-[#d6ff4a]"
+                  >
+                    {shortAddress(wallet)} ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <input
-            value={address}
-            onChange={(event) => setAddress(event.target.value)}
-            placeholder="0x…"
+            value={draft}
+            onChange={(event) => {
+              const next = event.target.value;
+              if (/[\s,]/.test(next)) {
+                const nextWallets = commitDraft(next, wallets);
+                setWallets(nextWallets);
+                setDraft(trailingDraft(next));
+                return;
+              }
+              setDraft(next);
+            }}
+            onBlur={() => {
+              if (!draft.trim()) return;
+              setWallets(commitDraft(draft, wallets));
+              setDraft("");
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              setWallets(commitDraft(draft, wallets));
+              setDraft("");
+            }}
+            placeholder="0x…  paste several, separated by commas or new lines"
             autoComplete="off"
             spellCheck={false}
             className="h-11 w-full rounded-xl border border-[#243028] bg-[#101612] px-3 font-mono text-base text-[#f4f7ef] outline-none placeholder:text-[#5d6b5e]"
           />
         </label>
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <label className="block">
           <span className="mb-1.5 block font-mono text-[11px] tracking-[0.18em] text-[#93a394]">COLLECTION</span>
           <input
@@ -174,6 +220,7 @@ export function PnlExplorer() {
         >
           {loading ? "Pulling OpenSea…" : "Build card"}
         </button>
+        </div>
       </form>
 
       {error ? (
@@ -249,12 +296,23 @@ export function PnlExplorer() {
 }
 
 function addressProblem(value: string): string | null {
-  if (!value.trim()) return "Enter a wallet address.";
-  if (value.trim().toLowerCase().endsWith(".eth")) {
-    return "Enter the 0x address. Name resolution isn't available.";
-  }
-  if (!parseAddress(value)) return "Enter a valid EVM address (0x and 40 hex characters).";
+  const parsed = parseAddressList(value);
+  if (parsed.ens) return "Enter 0x addresses. Name resolution isn't available.";
+  if (parsed.invalid.length > 0) return "Each wallet needs to be a 0x address with 40 hex characters.";
+  if (parsed.addresses.length === 0) return "Enter a wallet address.";
+  if (parsed.addresses.length > MAX_WALLETS) return "Enter up to 10 wallet addresses.";
   return null;
+}
+
+function commitDraft(draft: string, current: string[]): string[] {
+  const parsed = parseAddressList([...current, draft].join(","));
+  return parsed.addresses.slice(0, MAX_WALLETS);
+}
+
+function trailingDraft(value: string): string {
+  if (/[\s,]$/.test(value)) return "";
+  const tail = value.split(/[\s,]+/).pop() ?? "";
+  return parseAddress(tail) ? "" : tail;
 }
 
 function collectionProblem(value: string): string | null {

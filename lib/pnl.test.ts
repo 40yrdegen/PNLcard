@@ -4,7 +4,7 @@ import { listingAskWei } from "./listing";
 import { decimalToWei, formatEth, numberToWei } from "./money";
 import { normalizeActivity } from "./normalize";
 import { computePnl, type ComputeInput } from "./pnl";
-import { parseAddress, parseCollectionSlug, shortAddress } from "./parse";
+import { parseAddress, parseAddressList, parseCollectionSlug, shortAddress } from "./parse";
 import type { SaleLeg, TransferLeg } from "./types";
 
 const TOKEN = "ethereum:0x1111111111111111111111111111111111111111:1";
@@ -73,6 +73,10 @@ describe("parse", () => {
     assert.equal(parseAddress(WALLET), WALLET);
     assert.equal(parseAddress("not-an-address"), null);
     assert.equal(shortAddress(WALLET), "0x2222…2222");
+    const other = "0x3333333333333333333333333333333333333333";
+    const listed = parseAddressList(`${WALLET}, ${WALLET.toLowerCase()}\n${other} not-an-address`);
+    assert.deepEqual(listed.addresses, [WALLET, other]);
+    assert.deepEqual(listed.invalid, ["not-an-address"]);
   });
 });
 
@@ -266,6 +270,57 @@ describe("normalize", () => {
     assert.equal(sales[0]?.paymentWei, decimalToWei("0.11"));
     assert.equal(sales[0]?.weth, true);
     assert.equal(sales[1]?.paymentWei, null);
+  });
+
+  it("ignores sales and transfers between the listed wallets", () => {
+    const other = "0x3333333333333333333333333333333333333333";
+    const outside = "0x4444444444444444444444444444444444444444";
+    const nft = { identifier: "7", contract: "0x1111111111111111111111111111111111111111", collection: "example-collection" };
+    const { sales, transfers, internalMoves } = normalizeActivity(
+      [
+        {
+          event_type: "sale",
+          event_timestamp: 1,
+          transaction: "0xinternal",
+          chain: "ethereum",
+          buyer: WALLET,
+          seller: other,
+          quantity: 1,
+          payment: { quantity: "100000000000000000", decimals: 18, symbol: "ETH", token_address: "0x0000000000000000000000000000000000000000" },
+          nft,
+        },
+        {
+          event_type: "transfer",
+          event_timestamp: 1,
+          transaction: "0xinternal",
+          chain: "ethereum",
+          transfer_type: "transfer",
+          from_address: other,
+          to_address: WALLET,
+          quantity: 1,
+          nft,
+        },
+        {
+          event_type: "sale",
+          event_timestamp: 2,
+          transaction: "0xexternal",
+          chain: "ethereum",
+          buyer: WALLET,
+          seller: outside,
+          quantity: 1,
+          payment: { quantity: "200000000000000000", decimals: 18, symbol: "ETH", token_address: "0x0000000000000000000000000000000000000000" },
+          nft: { ...nft, identifier: "8" },
+        },
+      ],
+      [WALLET, other],
+      [],
+      "example-collection",
+    );
+    assert.equal(internalMoves, 2);
+    assert.equal(sales.length, 1);
+    assert.equal(sales[0]?.side, "buy");
+    assert.equal(sales[0]?.paymentWei, decimalToWei("0.2"));
+    assert.equal(transfers.length, 0);
   });
 });
 

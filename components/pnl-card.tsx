@@ -38,7 +38,14 @@ export function PnlCardView({
       <div className="relative flex h-full flex-col px-12 py-8">
         <header className="flex items-center justify-between">
           <Wordmark className="text-[22px]" />
-          <p className="font-mono text-[18px] tracking-normal text-[#d6ff4a]">{card.wallet.short}</p>
+          <div className="max-w-[460px] text-right">
+            <p className="font-mono text-[18px] tracking-normal text-[#d6ff4a]">{card.wallet.short}</p>
+            {card.wallet.count > 1 ? (
+              <p className="mt-1 font-mono text-[12px] leading-5 tracking-normal text-[#93a394]">
+                {card.wallet.shorts.join(" · ")}
+              </p>
+            ) : null}
+          </div>
         </header>
 
         <div className="mt-6 flex items-center gap-5">

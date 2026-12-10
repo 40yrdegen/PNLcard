@@ -87,7 +87,7 @@ export async function fetchAccountActivity(
 
 // The global /api/v2/events route ignores account and collection filters, so it is not a fallback.
 export async function scanCollectionActivity(
-  address: string,
+  addresses: string[],
   slug: string,
   apiKey: string,
   salesCount: number | null,
@@ -101,12 +101,12 @@ export async function scanCollectionActivity(
       "unavailable",
     );
   }
-  const wallet = address.toLowerCase();
-  const sales = await scanKind(slug, "sale", apiKey, wallet, 40);
+  const wallets = new Set(addresses.map((address) => address.toLowerCase()));
+  const sales = await scanKind(slug, "sale", apiKey, wallets, 40);
   const skipMints = supply != null && supply > maxEvents;
   const mints = skipMints
     ? { events: [] as RawEvent[], partial: false }
-    : await scanKind(slug, "mint", apiKey, wallet, 40);
+    : await scanKind(slug, "mint", apiKey, wallets, 40);
   const notes = [
     "Account history was unavailable, so buys and sells were taken from a scan of collection sales.",
   ];
@@ -182,7 +182,7 @@ async function scanKind(
   slug: string,
   eventType: "sale" | "mint",
   apiKey: string,
-  wallet: string,
+  wallets: Set<string>,
   maxPages: number,
 ): Promise<ActivityPage> {
   const events: RawEvent[] = [];
@@ -198,7 +198,7 @@ async function scanKind(
     );
     const parsed = readEvents(body);
     for (const event of parsed.items) {
-      if (involvesWallet(event, wallet)) events.push(event);
+      if (involvesWallet(event, wallets)) events.push(event);
     }
     if (!parsed.next) return { events, partial: false };
     cursor = parsed.next;
@@ -371,9 +371,9 @@ function parseNftQty(value: number | string | undefined): bigint {
   return 1n;
 }
 
-function involvesWallet(event: RawEvent, wallet: string): boolean {
+function involvesWallet(event: RawEvent, wallets: Set<string>): boolean {
   return [event.buyer, event.seller, event.from_address, event.to_address].some(
-    (value) => typeof value === "string" && value.toLowerCase() === wallet,
+    (value) => typeof value === "string" && wallets.has(value.toLowerCase()),
   );
 }
 

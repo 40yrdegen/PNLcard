@@ -1,20 +1,26 @@
 import { connection } from "next/server";
 import { HttpError } from "@/lib/http-error";
 import { loadPnl } from "@/lib/load-pnl";
-import { parseAddress, parseCollectionSlug } from "@/lib/parse";
+import { MAX_WALLETS, parseAddressList, parseCollectionSlug } from "@/lib/parse";
 
 export async function GET(request: Request) {
   await connection();
   const url = new URL(request.url);
-  const addressInput = url.searchParams.get("address") ?? "";
+  const addressInput = url.searchParams.getAll("address").join(",");
   const collectionInput = url.searchParams.get("collection") ?? "";
+  const parsed = parseAddressList(addressInput);
 
-  if (addressInput.trim().toLowerCase().endsWith(".eth")) {
-    return jsonError("Enter the 0x address. Name resolution isn't available.", 400);
+  if (parsed.ens) {
+    return jsonError("Enter 0x addresses. Name resolution isn't available.", 400);
   }
-  const address = parseAddress(addressInput);
-  if (!address) {
-    return jsonError("Enter a valid EVM address (0x and 40 hex characters).", 400);
+  if (parsed.invalid.length > 0) {
+    return jsonError("Each wallet needs to be a 0x address with 40 hex characters.", 400);
+  }
+  if (parsed.addresses.length === 0) {
+    return jsonError("Enter a wallet address.", 400);
+  }
+  if (parsed.addresses.length > MAX_WALLETS) {
+    return jsonError("Enter up to 10 wallet addresses.", 400);
   }
   const slug = parseCollectionSlug(collectionInput);
   if (!slug) {
@@ -27,7 +33,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const card = await loadPnl({ address, slug, apiKey });
+    const card = await loadPnl({ addresses: parsed.addresses, slug, apiKey });
     return Response.json(card, {
       headers: { "Cache-Control": "private, no-store" },
     });

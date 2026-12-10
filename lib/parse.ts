@@ -1,6 +1,8 @@
 const ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const SLUG = /^[a-z0-9][a-z0-9-_]{0,99}$/;
 
+export const MAX_WALLETS = 10;
+
 export function parseAddress(input: string): string | null {
   const value = input.trim();
   if (!ADDRESS.test(value)) return null;
@@ -9,6 +11,33 @@ export function parseAddress(input: string): string | null {
 
 export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+export function parseAddressList(input: string): { addresses: string[]; invalid: string[]; ens: boolean } {
+  const parts = input
+    .split(/[\s,]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const addresses: string[] = [];
+  const seen = new Set<string>();
+  const invalid: string[] = [];
+  let ens = false;
+  for (const part of parts) {
+    if (part.toLowerCase().endsWith(".eth")) {
+      ens = true;
+      continue;
+    }
+    const parsed = parseAddress(part);
+    if (!parsed) {
+      invalid.push(part);
+      continue;
+    }
+    const key = parsed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    addresses.push(parsed);
+  }
+  return { addresses, invalid, ens };
 }
 
 export function parseCollectionSlug(input: string): string | null {

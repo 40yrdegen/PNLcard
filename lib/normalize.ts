@@ -5,14 +5,17 @@ const ZERO = "0x0000000000000000000000000000000000000000";
 
 export function normalizeActivity(
   events: RawEvent[],
-  wallet: string,
+  walletOrWallets: string | readonly string[],
   currencies: EthCurrency[],
   slug: string,
-): { sales: SaleLeg[]; transfers: TransferLeg[] } {
-  const owner = wallet.toLowerCase();
+): { sales: SaleLeg[]; transfers: TransferLeg[]; internalMoves: number } {
+  const owners = new Set(
+    (typeof walletOrWallets === "string" ? [walletOrWallets] : walletOrWallets).map((wallet) => wallet.toLowerCase()),
+  );
   const sales: SaleLeg[] = [];
   const transfers: TransferLeg[] = [];
   const seen = new Set<string>();
+  let internalMoves = 0;
 
   for (const event of events) {
     const key = dedupeKey(event);
@@ -29,8 +32,13 @@ export function normalizeActivity(
     if (event.event_type === "sale") {
       const buyer = lower(event.buyer);
       const seller = lower(event.seller);
-      if (buyer === owner && seller === owner) continue;
-      const side = buyer === owner ? "buy" : seller === owner ? "sell" : null;
+      const buyerIn = owners.has(buyer);
+      const sellerIn = owners.has(seller);
+      if (buyerIn && sellerIn) {
+        internalMoves += 1;
+        continue;
+      }
+      const side = buyerIn ? "buy" : sellerIn ? "sell" : null;
       if (!side) continue;
       const payment = pricePayment(event.payment, currencies);
       sales.push({
@@ -54,8 +62,12 @@ export function normalizeActivity(
         event.event_type === "mint" ||
         event.transfer_type === "mint" ||
         from === ZERO;
-      const toWallet = to === owner;
-      const fromWallet = from === owner;
+      const toWallet = owners.has(to);
+      const fromWallet = owners.has(from);
+      if (!mint && fromWallet && toWallet) {
+        internalMoves += 1;
+        continue;
+      }
       let direction: "in" | "out" | null = null;
       if (mint && toWallet) direction = "in";
       else if (toWallet && !fromWallet) direction = "in";
@@ -74,7 +86,7 @@ export function normalizeActivity(
     }
   }
 
-  return { sales, transfers };
+  return { sales, transfers, internalMoves };
 }
 
 function pricePayment(

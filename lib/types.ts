@@ -65,6 +65,8 @@ export type PnlCard = {
   wallet: {
     address: string;
     short: string;
+    count: number;
+    shorts: string[];
   };
   floor: {
     wei: string;
