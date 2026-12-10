@@ -51,25 +51,25 @@ export function PnlCardView({
           </div>
         </div>
 
-        <div className="mt-auto flex items-end justify-between gap-12">
+        <div className="mt-auto flex items-end justify-between gap-10 pt-6">
           <div className="min-w-0">
-            <p className="font-mono text-[13px] tracking-[0.16em] text-[#d6ff4a]">TOTAL PNL</p>
+            <p className="font-mono text-[20px] tracking-[0.14em] text-[#d6ff4a]">TOTAL PNL</p>
             <p
-              className="mt-2 font-display text-[76px] leading-none font-medium tracking-normal"
+              className="mt-3 font-display text-[112px] leading-none font-medium tracking-normal whitespace-nowrap"
               style={{ color: tone }}
             >
               {total == null ? "—" : formatSignedEth(total)}
-              <span className="ml-3 text-[28px] font-medium tracking-normal">ETH</span>
+              <span className="ml-4 text-[42px] font-medium tracking-normal">ETH</span>
             </p>
-            <p className="mt-4 font-display text-[36px] leading-none font-medium tracking-normal" style={{ color: tone }}>
+            <p className="mt-5 font-display text-[54px] leading-none font-medium tracking-normal whitespace-nowrap" style={{ color: tone }}>
               {formatPct(card.roiPct)}
             </p>
-            <p className="mt-2 font-mono text-[22px] tracking-normal" style={{ color: tone }}>
+            <p className="mt-3 font-mono text-[34px] leading-none tracking-normal whitespace-nowrap" style={{ color: tone }}>
               {total != null && usd != null ? formatUsdFromWei(total, usd) : "USD unavailable"}
             </p>
           </div>
 
-          <div className="w-[380px] shrink-0">
+          <div className="w-[340px] shrink-0">
             <StatRow label="Bought" primary={formatCount(card.bought.count)} secondary={`${formatEth(BigInt(card.bought.spentWei))} ETH spent`} />
             <StatRow label="Sold" primary={formatCount(card.sold.count)} secondary={`${formatEth(BigInt(card.sold.receivedWei))} ETH received`} />
             <StatRow
