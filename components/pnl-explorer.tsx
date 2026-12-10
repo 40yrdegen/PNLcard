@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FollowGate, readUnlocked, storeUnlocked } from "@/components/follow-gate";
 import { CARD_HEIGHT, CARD_WIDTH, EmptyCard, PnlCardView } from "@/components/pnl-card";
 import { MAX_WALLETS, parseAddress, parseAddressList, parseCollectionSlug, shortAddress } from "@/lib/parse";
 import type { PnlCard } from "@/lib/types";
@@ -12,6 +13,7 @@ export function PnlExplorer() {
   const [card, setCard] = useState<PnlCard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
   const [copied, setCopied] = useState(false);
   const [hideImage, setHideImage] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -65,6 +67,12 @@ export function PnlExplorer() {
     } finally {
       if (abortRef.current === controller) setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    // Unlock state lives in localStorage, which is only available after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setUnlocked(readUnlocked());
   }, []);
 
   useEffect(() => {
@@ -147,12 +155,15 @@ export function PnlExplorer() {
         className="mt-4 flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!unlocked) return;
           const nextWallets = commitDraft(draft, wallets);
           setWallets(nextWallets);
           setDraft("");
           void load(nextWallets.join(","), collection);
         }}
       >
+        {unlocked ? (
+        <>
         <label className="block sm:col-span-2">
           <span className="mb-1.5 block font-mono text-[11px] tracking-[0.18em] text-[#93a394]">
             WALLETS · UP TO {MAX_WALLETS}
@@ -221,6 +232,15 @@ export function PnlExplorer() {
           {loading ? "Pulling OpenSea…" : "Build card"}
         </button>
         </div>
+        </>
+        ) : (
+          <FollowGate
+            onUnlock={() => {
+              storeUnlocked();
+              setUnlocked(true);
+            }}
+          />
+        )}
       </form>
 
       {error ? (
