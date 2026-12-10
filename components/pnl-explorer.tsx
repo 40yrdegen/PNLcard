@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { EmptyCard, PnlCardView } from "@/components/pnl-card";
+import { CARD_HEIGHT, CARD_WIDTH, EmptyCard, PnlCardView } from "@/components/pnl-card";
 import { parseAddress, parseCollectionSlug } from "@/lib/parse";
 import type { PnlCard } from "@/lib/types";
 
@@ -15,8 +15,9 @@ export function PnlExplorer() {
   const [hideImage, setHideImage] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const [scale, setScale] = useState(1);
+  const [scale, setScale] = useState(640 / CARD_WIDTH);
 
   const load = useCallback(async (addressValue: string, collectionValue: string) => {
     const nextError = addressProblem(addressValue) ?? collectionProblem(collectionValue);
@@ -48,6 +49,9 @@ export function PnlExplorer() {
         return;
       }
       setCard(body);
+      requestAnimationFrame(() => {
+        previewRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
       const url = new URL(window.location.href);
       url.searchParams.set("address", addressValue.trim());
       url.searchParams.set("collection", collectionValue.trim());
@@ -75,7 +79,7 @@ export function PnlExplorer() {
   useEffect(() => {
     const element = frameRef.current;
     if (!element) return;
-    const update = () => setScale(Math.min(1, element.clientWidth / 1200));
+    const update = () => setScale(element.clientWidth / CARD_WIDTH);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
@@ -86,17 +90,16 @@ export function PnlExplorer() {
     const node = cardRef.current;
     if (!node) return;
     if (dropImage) setHideImage(true);
+    await document.fonts.ready;
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
     try {
       const { toPng } = await import("html-to-image");
       const dataUrl = await toPng(node, {
-        width: 1200,
-        height: 675,
-        canvasWidth: 1200,
-        canvasHeight: 675,
-        pixelRatio: 1,
+        width: CARD_WIDTH,
+        height: CARD_HEIGHT,
+        pixelRatio: 2,
         cacheBust: true,
-        backgroundColor: "#0c0e13",
+        backgroundColor: "#070a08",
         style: { transform: "none", margin: "0" },
       });
       const link = document.createElement("a");
@@ -125,70 +128,71 @@ export function PnlExplorer() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col px-5 py-10 sm:py-14">
-      <header className="max-w-2xl">
-        <p className="font-mono text-[12px] tracking-[0.28em] text-[#e8c98a]">PNLCARD</p>
-        <h1 className="mt-3 text-4xl font-semibold tracking-[-0.04em] text-[#f4f1ea] sm:text-5xl">
+    <main className="mx-auto flex w-full max-w-[640px] flex-col px-4 py-5">
+      <header>
+        <h1 className="font-display text-3xl font-extrabold tracking-[-0.04em] text-[#f4f7ef]">
           What did this wallet make?
         </h1>
-        <p className="mt-4 max-w-xl text-lg leading-7 text-[#b7c0d0]">
+        <p className="mt-2 text-sm leading-6 text-[#b7c4b4]">
           An EVM address and an OpenSea collection. Buys, sells, and what is still held, marked at the floor.
         </p>
       </header>
 
       <form
-        className="mt-8 grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
+        className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
         onSubmit={(event) => {
           event.preventDefault();
           void load(address, collection);
         }}
       >
         <label className="block">
-          <span className="mb-2 block font-mono text-[11px] tracking-[0.18em] text-[#8b93a7]">WALLET</span>
+          <span className="mb-1.5 block font-mono text-[11px] tracking-[0.18em] text-[#93a394]">WALLET</span>
           <input
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             placeholder="0x…"
             autoComplete="off"
             spellCheck={false}
-            className="h-12 w-full rounded-xl border border-[#2a3142] bg-[#10141c] px-3 font-mono text-base text-[#f4f1ea] outline-none placeholder:text-[#5c6576]"
+            className="h-11 w-full rounded-xl border border-[#243028] bg-[#101612] px-3 font-mono text-base text-[#f4f7ef] outline-none placeholder:text-[#5d6b5e]"
           />
         </label>
         <label className="block">
-          <span className="mb-2 block font-mono text-[11px] tracking-[0.18em] text-[#8b93a7]">COLLECTION</span>
+          <span className="mb-1.5 block font-mono text-[11px] tracking-[0.18em] text-[#93a394]">COLLECTION</span>
           <input
             value={collection}
             onChange={(event) => setCollection(event.target.value)}
             placeholder="opensea.io/collection/…"
             autoComplete="off"
             spellCheck={false}
-            className="h-12 w-full rounded-xl border border-[#2a3142] bg-[#10141c] px-3 text-base text-[#f4f1ea] outline-none placeholder:text-[#5c6576]"
+            className="h-11 w-full rounded-xl border border-[#243028] bg-[#101612] px-3 text-base text-[#f4f7ef] outline-none placeholder:text-[#5d6b5e]"
           />
         </label>
         <button
           type="submit"
           disabled={loading}
-          className="h-12 rounded-xl bg-[#e8c98a] px-5 text-sm font-semibold tracking-wide text-[#1a1408] disabled:opacity-60"
+          className="h-11 rounded-xl bg-[#d6ff4a] px-4 text-sm font-semibold tracking-wide text-[#07140a] disabled:opacity-60"
         >
           {loading ? "Pulling OpenSea…" : "Build card"}
         </button>
       </form>
 
       {error ? (
-        <p role="alert" className="mt-5 rounded-xl border border-[#ff6d86]/40 bg-[#ff6d86]/10 px-4 py-3 text-sm text-[#ffd0d8]">
+        <p role="alert" className="mt-4 rounded-xl border border-[#ff3d5a]/40 bg-[#ff3d5a]/10 px-4 py-3 text-sm text-[#ffd0d8]">
           {error}
         </p>
       ) : null}
 
-      <div ref={frameRef} className="mt-8 w-full">
-        <div style={{ height: 675 * scale }}>
-          <div style={{ width: 1200, height: 675, transform: `scale(${scale})`, transformOrigin: "top left" }}>
+      <div ref={previewRef} className="mt-4 w-full">
+        <div ref={frameRef} className="w-full max-w-[640px]">
+        <div style={{ height: CARD_HEIGHT * scale }}>
+          <div style={{ width: CARD_WIDTH, height: CARD_HEIGHT, transform: `scale(${scale})`, transformOrigin: "top left" }}>
             {card ? (
               <PnlCardView card={card} cardRef={cardRef} hideImage={hideImage} />
             ) : (
               <EmptyCard loading={loading} />
             )}
           </div>
+        </div>
         </div>
       </div>
 
@@ -197,14 +201,14 @@ export function PnlExplorer() {
           <button
             type="button"
             onClick={() => void download(false)}
-            className="h-11 rounded-xl border border-[#e8c98a]/50 px-4 text-sm font-semibold text-[#e8c98a]"
+            className="h-10 rounded-xl border border-[#d6ff4a]/50 px-4 text-sm font-semibold text-[#d6ff4a]"
           >
             Download card as PNG
           </button>
           <button
             type="button"
             onClick={() => void copyLink()}
-            className="h-11 rounded-xl border border-[#2a3142] px-4 text-sm text-[#f4f1ea]"
+            className="h-10 rounded-xl border border-[#243028] px-4 text-sm text-[#f4f7ef]"
           >
             {copied ? "Link copied" : "Copy share link"}
           </button>
@@ -213,8 +217,8 @@ export function PnlExplorer() {
 
       {card && card.notes.length > 0 ? (
         <section className="mt-8 max-w-3xl" aria-live="polite">
-          <h2 className="font-mono text-[12px] tracking-[0.18em] text-[#8b93a7]">NOTES ON THIS CARD</h2>
-          <ul className="mt-3 space-y-2 text-sm leading-6 text-[#b7c0d0]">
+          <h2 className="font-mono text-[12px] tracking-[0.18em] text-[#93a394]">NOTES ON THIS CARD</h2>
+          <ul className="mt-3 space-y-2 text-sm leading-6 text-[#b7c4b4]">
             {card.notes.map((note) => (
               <li key={note}>{note}</li>
             ))}
@@ -223,13 +227,13 @@ export function PnlExplorer() {
       ) : null}
 
       {card?.partial ? (
-        <p className="mt-4 max-w-3xl text-sm text-[#e8c98a]">
+        <p className="mt-4 text-sm text-[#d6ff4a]">
           These totals are incomplete. OpenSea had more activity than this request loaded.
         </p>
       ) : null}
 
-      <details className="mt-10 max-w-3xl text-sm leading-6 text-[#8b93a7]">
-        <summary className="cursor-pointer text-[#b7c0d0]">How the numbers are calculated</summary>
+      <details className="mt-6 text-sm leading-6 text-[#93a394]">
+        <summary className="cursor-pointer text-[#b7c4b4]">How the numbers are calculated</summary>
         <ul className="mt-3 list-disc space-y-2 pl-5">
           <li>Buys and sells are OpenSea sale events for this wallet in this collection. Counts are item quantities.</li>
           <li>WETH is counted 1:1 with ETH. Other tokens are included only when OpenSea prices them in ETH.</li>

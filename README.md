@@ -1,4 +1,4 @@
-# PNLcard
+# 40yrdegen PnL
 
 Shareable profit-and-loss card for one wallet inside one OpenSea collection.
 

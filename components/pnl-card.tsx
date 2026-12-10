@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties, type Ref } from "react";
+import { BRAND, COLOR, HANDLE, SITE_HOST } from "@/lib/brand";
 import { chainLine } from "@/lib/chains";
 import {
   formatCount,
@@ -10,14 +11,17 @@ import {
   formatUsdFromWei,
 } from "@/lib/money";
 import type { PnlCard } from "@/lib/types";
+import { BrandMark } from "@/components/wordmark";
+
+export const CARD_WIDTH = 1200;
+export const CARD_HEIGHT = 675;
 
 export const cardFrameStyle: CSSProperties = {
-  width: 1200,
-  height: 675,
-  background:
-    "radial-gradient(920px 460px at 0% 0%, rgba(232,201,138,0.2), rgba(232,201,138,0) 58%), linear-gradient(165deg, #171c26 0%, #0c0e13 48%, #14190f 100%)",
-  boxShadow: "inset 0 0 0 1px rgba(232,201,138,0.34)",
-  color: "#f4f1ea",
+  width: CARD_WIDTH,
+  height: CARD_HEIGHT,
+  background: `radial-gradient(820px 420px at 100% 0%, rgba(214,255,74,0.14), transparent 55%), linear-gradient(165deg, #121a14 0%, ${COLOR.ink} 52%, #0c140f 100%)`,
+  boxShadow: `inset 0 0 0 1px rgba(214,255,74,0.35)`,
+  color: COLOR.text,
 };
 
 export function PnlCardView({
@@ -31,84 +35,74 @@ export function PnlCardView({
 }) {
   const floor = card.floor ? `${formatEth(BigInt(card.floor.wei))} ETH` : "Unavailable";
   const usd = card.ethUsd;
+  const total = card.totalWei == null ? null : BigInt(card.totalWei);
+  const tone = toneFor(total);
 
   return (
-    <div ref={cardRef} style={cardFrameStyle} className="relative overflow-hidden">
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          backgroundImage:
-            "linear-gradient(rgba(244,241,234,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(244,241,234,0.035) 1px, transparent 1px)",
-          backgroundSize: "48px 48px",
-          maskImage: "linear-gradient(180deg, rgba(0,0,0,0.55), transparent 72%)",
-        }}
-      />
-      <div className="relative flex h-full flex-col px-11 py-9">
-        <header className="flex items-start justify-between gap-8">
-          <div className="flex min-w-0 items-center gap-5">
-            <CollectionMark name={card.collection.name} imageUrl={hideImage ? null : card.collection.imageUrl} />
-            <div className="min-w-0">
-              <p className="font-mono text-[12px] tracking-[0.28em] text-[#e8c98a]">COLLECTION PNL</p>
-              <h2 className="mt-2 max-w-[620px] truncate text-[42px] leading-none font-semibold tracking-[-0.03em]">
-                {card.collection.name}
-              </h2>
-              <p className="mt-3 text-[16px] text-[#b7c0d0]">
-                {chainLine(card.collection.chains)}
-                <span className="px-2 text-[#5c6576]">/</span>
-                Floor {floor}
-              </p>
+    <div ref={cardRef} id="pnl-card" style={cardFrameStyle} className="relative overflow-hidden">
+      <div className="relative flex h-full flex-col px-10 py-8">
+        <div className="flex min-h-0 flex-1 gap-8">
+          <div className="flex w-[340px] shrink-0 flex-col">
+            <div className="flex items-center gap-4">
+              <CollectionMark name={card.collection.name} imageUrl={hideImage ? null : card.collection.imageUrl} />
+              <div className="min-w-0">
+                <h2 className="font-display text-[30px] leading-[0.95] font-extrabold tracking-[-0.04em]">
+                  {card.collection.name}
+                </h2>
+                <p className="mt-2 text-[15px] text-[#b7c4b4]">
+                  {chainLine(card.collection.chains)}
+                </p>
+                <p className="mt-1 font-mono text-[14px] text-[#d6ff4a]">Floor {floor}</p>
+              </div>
+            </div>
+            <p className="mt-5 font-mono text-[22px] tracking-tight">{card.wallet.short}</p>
+            <div className="mt-auto grid gap-3">
+              <Stat
+                label="Bought"
+                count={card.bought.count}
+                eth={card.bought.spentWei}
+                detail={card.bought.avgWei ? `avg ${formatEth(BigInt(card.bought.avgWei))}` : "no priced buys"}
+              />
+              <Stat label="Sold" count={card.sold.count} eth={card.sold.receivedWei} detail="received" />
+              <Stat
+                label="Holding"
+                count={card.held.count}
+                eth={card.held.valueWei}
+                detail={card.floor ? "at floor" : "floor unavailable"}
+              />
             </div>
           </div>
-          <div className="shrink-0 text-right">
-            <p className="font-mono text-[12px] tracking-[0.22em] text-[#8b93a7]">WALLET</p>
-            <p className="mt-2 font-mono text-[26px] tracking-tight">{card.wallet.short}</p>
+
+          <div className="flex min-w-0 flex-1 flex-col justify-center">
+            <p className="font-mono text-[13px] tracking-[0.28em] text-[#d6ff4a]">TOTAL PNL</p>
+            <p className="mt-2 font-display text-[104px] leading-[0.88] font-extrabold tracking-[-0.05em]" style={{ color: tone }}>
+              {total == null ? "—" : formatSignedEth(total)}
+            </p>
+            <p className="mt-3 font-mono text-[22px] text-[#c5d0c2]">ETH</p>
+            <div className="mt-4 flex flex-wrap items-end gap-x-8 gap-y-2">
+              <p className="font-display text-[52px] leading-none font-extrabold tracking-[-0.04em]" style={{ color: tone }}>
+                {formatPct(card.roiPct)}
+              </p>
+              <p className="pb-1 font-mono text-[28px]" style={{ color: tone }}>
+                {total != null && usd != null ? formatUsdFromWei(total, usd) : "ROI"}
+              </p>
+            </div>
+            <div className="mt-8 grid grid-cols-2 gap-6">
+              <SmallPnl label="Realized" wei={card.realizedWei} usd={usd} />
+              <SmallPnl label="Unrealized" wei={card.unrealizedWei} usd={usd} />
+            </div>
           </div>
-        </header>
-
-        <div className="mt-8 grid flex-1 grid-cols-3 gap-5">
-          <Activity
-            label="Bought"
-            count={card.bought.count}
-            eth={card.bought.spentWei}
-            usd={usd}
-            detail={card.bought.avgWei ? `avg ${formatEth(BigInt(card.bought.avgWei))} ETH` : "no priced buys"}
-          />
-          <Activity
-            label="Sold"
-            count={card.sold.count}
-            eth={card.sold.receivedWei}
-            usd={usd}
-            detail="received"
-          />
-          <Activity
-            label="Holding"
-            count={card.held.count}
-            eth={card.held.valueWei}
-            usd={usd}
-            detail={card.floor ? "at collection floor" : "floor unavailable"}
-          />
         </div>
 
-        <div className="my-5 h-px bg-[#e8c98a]/25" />
-
-        <div className="grid grid-cols-[1fr_1fr_1.15fr] gap-5">
-          <PnlFigure label="Realized" wei={card.realizedWei} usd={usd} />
-          <PnlFigure label="Unrealized" wei={card.unrealizedWei} usd={usd} />
-          <PnlFigure label="Total" wei={card.totalWei} usd={usd} roi={card.roiPct} emphasize />
-        </div>
-
-        <footer className="mt-5 flex items-end justify-between gap-6 text-[13px] text-[#8b93a7]">
-          <p className="max-w-[780px] leading-5">
+        <footer className="mt-5 flex items-end justify-between gap-6">
+          <p className="max-w-[620px] text-[14px] leading-5 text-[#93a394]">
             {card.cardNote ?? "Marked at the collection floor. Not financial advice."}
           </p>
-          <a
-            href={card.collection.openseaUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="shrink-0 font-mono text-[13px] tracking-wide text-[#e8c98a]"
-          >
-            opensea.io
-          </a>
+          <div className="shrink-0 text-right font-mono text-[13px] leading-5 text-[#93a394]">
+            <p className="font-display text-[15px] font-extrabold tracking-[-0.03em] text-[#d6ff4a]">{BRAND}</p>
+            <p>{HANDLE}</p>
+            <p>{SITE_HOST}</p>
+          </div>
         </footer>
       </div>
     </div>
@@ -118,19 +112,24 @@ export function PnlCardView({
 export function EmptyCard({ loading }: { loading: boolean }) {
   return (
     <div style={cardFrameStyle} className="relative overflow-hidden">
-      <div className="flex h-full flex-col justify-between px-12 py-11">
-        <p className="font-mono text-[12px] tracking-[0.28em] text-[#e8c98a]">PNLCARD</p>
-        <div>
-          <p className="max-w-[760px] text-[56px] leading-[0.95] font-semibold tracking-[-0.04em]">
-            {loading ? "Reading the market." : "One wallet. One collection."}
-          </p>
-          <p className="mt-5 max-w-[560px] text-[18px] leading-7 text-[#b7c0d0]">
-            {loading
-              ? "Sales, mints, transfers, and the current floor."
-              : "A 1200×675 card for what that wallet bought, sold, and still holds."}
+      <div className="flex h-full flex-col justify-between px-12 py-10">
+        <div className="flex items-center gap-3">
+          <BrandMark size={36} />
+          <p className="font-display text-[28px] font-extrabold tracking-[-0.04em]">
+            <span className="text-[#d6ff4a]">40yr</span>degen <span className="text-[#93a394]">PnL</span>
           </p>
         </div>
-        <p className="font-mono text-[13px] tracking-[0.16em] text-[#8b93a7]">OPENSEA · ETH</p>
+        <div>
+          <p className="max-w-[760px] font-display text-[64px] leading-[0.92] font-extrabold tracking-[-0.05em]">
+            {loading ? "Reading the market." : "One wallet. One collection."}
+          </p>
+          <p className="mt-4 text-[18px] text-[#b7c4b4]">
+            {loading ? "Sales, mints, holdings, and the floor." : "Profit in green. Loss in red."}
+          </p>
+        </div>
+        <p className="font-mono text-[14px] text-[#93a394]">
+          {HANDLE} · {SITE_HOST}
+        </p>
       </div>
     </div>
   );
@@ -142,8 +141,8 @@ function CollectionMark({ name, imageUrl }: { name: string; imageUrl: string | n
   if (!imageUrl || failed) {
     return (
       <div
-        className="flex h-[104px] w-[104px] shrink-0 items-center justify-center rounded-2xl bg-[#222838] text-[40px] font-semibold text-[#e8c98a]"
-        style={{ boxShadow: "inset 0 0 0 1px rgba(232,201,138,0.4)" }}
+        className="flex h-[92px] w-[92px] shrink-0 items-center justify-center rounded-2xl bg-[#1a241c] font-display text-[40px] font-extrabold text-[#d6ff4a]"
+        style={{ boxShadow: "inset 0 0 0 1px rgba(214,255,74,0.45)" }}
       >
         {letter}
       </div>
@@ -157,67 +156,55 @@ function CollectionMark({ name, imageUrl }: { name: string; imageUrl: string | n
       alt=""
       crossOrigin="anonymous"
       onError={() => setFailed(true)}
-      className="h-[104px] w-[104px] shrink-0 rounded-2xl object-cover"
-      style={{ boxShadow: "0 0 0 1px rgba(232,201,138,0.5)" }}
+      className="h-[92px] w-[92px] shrink-0 rounded-2xl object-cover"
+      style={{ boxShadow: "0 0 0 1px rgba(214,255,74,0.55)" }}
     />
   );
 }
 
-function Activity({
+function Stat({
   label,
   count,
   eth,
-  usd,
   detail,
 }: {
   label: string;
   count: string;
   eth: string | null;
-  usd: number | null;
   detail: string;
 }) {
   const wei = eth == null ? null : BigInt(eth);
   return (
-    <section className="rounded-2xl bg-[#090b10]/45 px-5 py-4" style={{ boxShadow: "inset 0 0 0 1px rgba(244,241,234,0.06)" }}>
-      <p className="font-mono text-[12px] tracking-[0.2em] text-[#8b93a7] uppercase">{label}</p>
-      <p className="mt-3 font-mono text-[40px] leading-none tracking-tight">{formatCount(count)}</p>
-      <p className="mt-3 font-mono text-[20px] text-[#f4f1ea]">
-        {wei == null ? "—" : `${formatEth(wei)} ETH`}
+    <div className="flex items-baseline justify-between gap-3 border-t border-[#d6ff4a]/15 pt-2">
+      <p className="font-mono text-[11px] tracking-[0.18em] text-[#93a394] uppercase">{label}</p>
+      <p className="text-right font-mono text-[15px]">
+        {formatCount(count)}
+        <span className="text-[#b7c4b4]"> · {wei == null ? "—" : `${formatEth(wei)} ETH`}</span>
+        <span className="mt-0.5 block text-[12px] text-[#93a394]">{detail}</span>
       </p>
-      <p className="mt-1 text-[14px] text-[#b7c0d0]">
-        {wei != null && usd != null ? formatUsdFromWei(wei, usd).replace(/^[+−]/, "") : detail}
-      </p>
-      <p className="mt-2 text-[13px] text-[#8b93a7]">{wei != null && usd != null ? detail : ""}</p>
-    </section>
+    </div>
   );
 }
 
-function PnlFigure({
-  label,
-  wei,
-  usd,
-  roi,
-  emphasize = false,
-}: {
-  label: string;
-  wei: string | null;
-  usd: number | null;
-  roi?: string | null;
-  emphasize?: boolean;
-}) {
+function SmallPnl({ label, wei, usd }: { label: string; wei: string | null; usd: number | null }) {
   const value = wei == null ? null : BigInt(wei);
-  const color = value == null ? "#8b93a7" : value > 0n ? "#3ee0a2" : value < 0n ? "#ff6d86" : "#f4f1ea";
+  const tone = toneFor(value);
   return (
-    <section className={emphasize ? "pl-5" : undefined} style={emphasize ? { boxShadow: "inset 1px 0 0 rgba(232,201,138,0.35)" } : undefined}>
-      <p className="font-mono text-[12px] tracking-[0.2em] text-[#8b93a7] uppercase">{label}</p>
-      <p className="mt-2 font-mono text-[34px] leading-none tracking-tight" style={{ color }}>
+    <div>
+      <p className="font-mono text-[11px] tracking-[0.18em] text-[#93a394] uppercase">{label}</p>
+      <p className="mt-1 font-mono text-[26px] leading-none" style={{ color: tone }}>
         {value == null ? "—" : formatSignedEth(value)}
       </p>
-      <p className="mt-2 font-mono text-[15px] text-[#b7c0d0]">
-        ETH
-        {value != null && usd != null ? <span className="text-[#8b93a7]"> · {formatUsdFromWei(value, usd)}</span> : null}
-        {emphasize ? <span style={{ color }}> · {formatPct(roi ?? null)}</span> : null}
+      <p className="mt-1 font-mono text-[13px] text-[#93a394]">
+        {value != null && usd != null ? formatUsdFromWei(value, usd) : "ETH"}
       </p>
-    </section>
+    </div>
   );
+}
+
+function toneFor(value: bigint | null): string {
+  if (value == null) return COLOR.muted;
+  if (value > 0n) return COLOR.profit;
+  if (value < 0n) return COLOR.loss;
+  return COLOR.text;
 }

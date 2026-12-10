@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Syne } from "next/font/google";
+import { SiteFooter, SiteHeader } from "@/components/site-chrome";
+import { BRAND, HANDLE, SITE_URL } from "@/lib/brand";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,18 +14,44 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const syne = Syne({
+  variable: "--font-syne",
+  subsets: ["latin"],
+  weight: ["600", "700", "800"],
+});
+
+const description = "Shareable profit-and-loss card for one wallet in an OpenSea collection. Built by @40yrdegen.";
+
 export const metadata: Metadata = {
-  title: "PNLcard",
-  description: "Shareable profit-and-loss card for a wallet in one OpenSea collection.",
+  metadataBase: new URL(SITE_URL),
+  title: BRAND,
+  description,
+  openGraph: {
+    title: BRAND,
+    description,
+    siteName: BRAND,
+    type: "website",
+    url: SITE_URL,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: BRAND,
+    description,
+    creator: HANDLE,
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${syne.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col font-sans">{children}</body>
+      <body className="flex min-h-full flex-col font-sans">
+        <SiteHeader />
+        <div className="flex-1">{children}</div>
+        <SiteFooter />
+      </body>
     </html>
   );
 }
