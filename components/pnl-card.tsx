@@ -5,7 +5,7 @@ import { BRAND, COLOR, HANDLE, SITE_HOST } from "@/lib/brand";
 import { chainLine } from "@/lib/chains";
 import { formatCount, formatEth, formatPct, formatSignedEth, formatUsdFromWei } from "@/lib/money";
 import type { PnlCard } from "@/lib/types";
-import { BrandMark, Wordmark } from "@/components/wordmark";
+import { Wordmark } from "@/components/wordmark";
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 675;
@@ -37,7 +37,7 @@ export function PnlCardView({
     <div ref={cardRef} id="pnl-card" style={cardFrameStyle} className="relative overflow-hidden">
       <div className="relative flex h-full flex-col px-12 py-8">
         <header className="flex items-center justify-between">
-          <Wordmark mark={32} />
+          <Wordmark className="text-[22px]" />
           <p className="font-mono text-[18px] tracking-normal text-[#d6ff4a]">{card.wallet.short}</p>
         </header>
 
@@ -101,12 +101,7 @@ export function EmptyCard({ loading }: { loading: boolean }) {
   return (
     <div style={cardFrameStyle} className="relative overflow-hidden">
       <div className="flex h-full flex-col justify-between px-12 py-10">
-        <div className="flex items-center gap-3">
-          <BrandMark size={36} />
-          <p className="font-display text-[28px] font-semibold tracking-normal">
-            <span className="text-[#d6ff4a]">40yr</span>degen <span className="text-[#93a394]">PnL</span>
-          </p>
-        </div>
+        <Wordmark className="text-[28px]" />
         <div>
           <p className="max-w-[760px] font-display text-[64px] leading-none font-medium tracking-normal">
             {loading ? "Reading the market." : "One wallet. One collection."}

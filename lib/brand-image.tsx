@@ -1,5 +1,5 @@
 import { ImageResponse } from "next/og";
-import { BRAND, COLOR, HANDLE, SITE_HOST } from "@/lib/brand";
+import { COLOR, HANDLE, SITE_HOST } from "@/lib/brand";
 
 export const imageSize = { width: 1200, height: 630 };
 export const imageContentType = "image/png";
@@ -20,23 +20,10 @@ export function brandImage() {
           padding: 64,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-          <div
-            style={{
-              width: 72,
-              height: 72,
-              background: COLOR.lime,
-              color: COLOR.ink,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 32,
-              fontWeight: 800,
-            }}
-          >
-            40
-          </div>
-          <div style={{ display: "flex", fontSize: 42, fontWeight: 800 }}>{BRAND}</div>
+        <div style={{ display: "flex", fontSize: 48, fontWeight: 600 }}>
+          <span style={{ color: COLOR.lime }}>40yr</span>
+          <span style={{ color: COLOR.text }}>degen</span>
+          <span style={{ color: COLOR.muted }}> PnL</span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", fontSize: 68, fontWeight: 800, letterSpacing: -2 }}>

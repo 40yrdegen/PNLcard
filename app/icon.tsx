@@ -11,17 +11,17 @@ export default function Icon() {
         style={{
           width: "100%",
           height: "100%",
-          background: COLOR.lime,
-          color: COLOR.ink,
+          background: COLOR.ink,
+          color: COLOR.lime,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontSize: 15,
-          fontWeight: 800,
-          letterSpacing: -1,
+          fontSize: 11,
+          fontWeight: 600,
+          letterSpacing: 0,
         }}
       >
-        40
+        40y
       </div>
     ),
     { ...size },

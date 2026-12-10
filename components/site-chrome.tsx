@@ -7,7 +7,7 @@ export function SiteHeader() {
     <header className="border-b border-[#d6ff4a]/20">
       <div className="mx-auto flex h-14 w-full max-w-5xl items-center justify-between px-4">
         <Link href="/" aria-label="40yrdegen PnL" className="rounded-md">
-          <Wordmark mark={30} />
+          <Wordmark />
         </Link>
         <a
           href={HANDLE_URL}
