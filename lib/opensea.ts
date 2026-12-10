@@ -1,0 +1,396 @@
+import { HttpError } from "./http-error";
+import { currencyFromUnknown } from "./normalize";
+import { decimalToWei, numberToWei } from "./money";
+import { httpsUrl } from "./parse";
+import type { EthCurrency, RawEvent } from "./types";
+
+const BASE = "https://api.opensea.io";
+const ZERO = "0x0000000000000000000000000000000000000000";
+
+export type OpenSeaReason = "auth" | "not_found" | "rate" | "unavailable";
+
+export class OpenSeaError extends HttpError {
+  readonly reason: OpenSeaReason;
+
+  constructor(message: string, status: number, reason: OpenSeaReason) {
+    super(message, status);
+    this.name = "OpenSeaError";
+    this.reason = reason;
+  }
+}
+
+export type CollectionInfo = {
+  name: string;
+  slug: string;
+  imageUrl: string | null;
+  chains: string[];
+  contracts: Set<string>;
+  supply: number | null;
+  currencies: EthCurrency[];
+  ethUsdHint: number | null;
+};
+
+export type ActivityPage = {
+  events: RawEvent[];
+  partial: boolean;
+};
+
+export type StatsInfo = {
+  floorWei: bigint | null;
+  salesCount: number | null;
+  source: "stats" | null;
+};
+
+export async function fetchCollection(slug: string, apiKey: string): Promise<CollectionInfo> {
+  const path = `/api/v2/collections/${encodeURIComponent(slug)}`;
+  const body = await osGetWithPublicFallback(path, apiKey);
+  return parseCollection(body, slug);
+}
+
+export async function fetchStats(slug: string, apiKey: string): Promise<StatsInfo> {
+  const path = `/api/v2/collections/${encodeURIComponent(slug)}/stats`;
+  try {
+    const body = await osGetWithPublicFallback(path, apiKey);
+    return parseStats(body);
+  } catch (error) {
+    if (error instanceof OpenSeaError && error.reason === "not_found") throw error;
+    return { floorWei: null, salesCount: null, source: null };
+  }
+}
+
+export async function fetchAccountActivity(
+  address: string,
+  slug: string,
+  apiKey: string,
+): Promise<ActivityPage> {
+  const events: RawEvent[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 20; page += 1) {
+    const params = new URLSearchParams();
+    params.append("event_type", "sale");
+    params.append("event_type", "mint");
+    params.append("event_type", "transfer");
+    params.set("collection", slug);
+    params.set("limit", "100");
+    if (cursor) params.set("next", cursor);
+    const body = await osGet(
+      `/api/v2/events/accounts/${encodeURIComponent(address.toLowerCase())}?${params.toString()}`,
+      apiKey,
+    );
+    const parsed = readEvents(body);
+    events.push(...parsed.items);
+    if (!parsed.next) return { events, partial: false };
+    cursor = parsed.next;
+  }
+  return { events, partial: true };
+}
+
+// The global /api/v2/events route ignores account and collection filters, so it is not a fallback.
+export async function scanCollectionActivity(
+  address: string,
+  slug: string,
+  apiKey: string,
+  salesCount: number | null,
+  supply: number | null,
+): Promise<ActivityPage & { note: string }> {
+  const maxEvents = 8_000;
+  if (salesCount != null && salesCount > maxEvents) {
+    throw new OpenSeaError(
+      "OpenSea rejected account history, and this collection has too many sales to scan instead.",
+      502,
+      "unavailable",
+    );
+  }
+  const wallet = address.toLowerCase();
+  const sales = await scanKind(slug, "sale", apiKey, wallet, 40);
+  const skipMints = supply != null && supply > maxEvents;
+  const mints = skipMints
+    ? { events: [] as RawEvent[], partial: false }
+    : await scanKind(slug, "mint", apiKey, wallet, 40);
+  const notes = [
+    "Account history was unavailable, so buys and sells were taken from a scan of collection sales.",
+  ];
+  if (skipMints) notes.push("Mints were not scanned because the collection is large.");
+  if (sales.partial || mints.partial) notes.push("That scan hit its page limit.");
+  return {
+    events: [...sales.events, ...mints.events],
+    partial: sales.partial || mints.partial || skipMints,
+    note: notes.join(" "),
+  };
+}
+
+export async function fetchHoldings(
+  address: string,
+  slug: string,
+  chains: string[],
+  contracts: Set<string>,
+  apiKey: string,
+): Promise<{ holdings: { token: string; qty: bigint }[]; partial: boolean }> {
+  const pages = await Promise.all(
+    chains.map((chain) => fetchChainHoldings(address, slug, chain, contracts, apiKey)),
+  );
+  const holdings = pages.flatMap((page) => page.holdings);
+  return {
+    holdings,
+    partial: pages.some((page) => page.partial),
+  };
+}
+
+export async function fetchBestAsk(
+  slug: string,
+  apiKey: string,
+): Promise<Record<string, unknown> | null> {
+  const path = `/api/v2/listings/collection/${encodeURIComponent(slug)}/best`;
+  try {
+    return await osGetWithPublicFallback(path, apiKey);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchChainHoldings(
+  address: string,
+  slug: string,
+  chain: string,
+  contracts: Set<string>,
+  apiKey: string,
+): Promise<{ holdings: { token: string; qty: bigint }[]; partial: boolean }> {
+  const holdings: { token: string; qty: bigint }[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 20; page += 1) {
+    const params = new URLSearchParams();
+    params.set("collection", slug);
+    params.set("limit", "100");
+    if (cursor) params.set("next", cursor);
+    const body = await osGet(
+      `/api/v2/chain/${encodeURIComponent(chain)}/account/${encodeURIComponent(address.toLowerCase())}/nfts?${params.toString()}`,
+      apiKey,
+    );
+    const nfts = Array.isArray(body.nfts) ? body.nfts : [];
+    for (const nft of nfts) {
+      const holding = readHolding(nft, chain, slug, contracts);
+      if (holding) holdings.push(holding);
+    }
+    const next = typeof body.next === "string" && body.next.length > 0 ? body.next : null;
+    if (!next) return { holdings, partial: false };
+    cursor = next;
+  }
+  return { holdings, partial: true };
+}
+
+async function scanKind(
+  slug: string,
+  eventType: "sale" | "mint",
+  apiKey: string,
+  wallet: string,
+  maxPages: number,
+): Promise<ActivityPage> {
+  const events: RawEvent[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const params = new URLSearchParams();
+    params.set("event_type", eventType);
+    params.set("limit", "200");
+    if (cursor) params.set("next", cursor);
+    const body = await osGet(
+      `/api/v2/events/collection/${encodeURIComponent(slug)}?${params.toString()}`,
+      apiKey,
+    );
+    const parsed = readEvents(body);
+    for (const event of parsed.items) {
+      if (involvesWallet(event, wallet)) events.push(event);
+    }
+    if (!parsed.next) return { events, partial: false };
+    cursor = parsed.next;
+  }
+  return { events, partial: true };
+}
+
+async function osGetWithPublicFallback(path: string, apiKey: string): Promise<Record<string, unknown>> {
+  try {
+    return await osGet(path, apiKey);
+  } catch (error) {
+    if (error instanceof OpenSeaError && error.reason === "auth") {
+      return osGet(path, null);
+    }
+    throw error;
+  }
+}
+
+async function osGet(path: string, apiKey: string | null): Promise<Record<string, unknown>> {
+  let lastStatus = 502;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const headers: Record<string, string> = { accept: "application/json" };
+      if (apiKey) headers["x-api-key"] = apiKey;
+      const response = await fetch(`${BASE}${path}`, {
+        headers,
+        cache: "no-store",
+        signal: AbortSignal.timeout(25_000),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (response.ok && body && typeof body === "object") {
+        return body as Record<string, unknown>;
+      }
+      lastStatus = response.status;
+      const retryable = response.status === 401 || response.status === 403 || response.status === 429 || response.status >= 500;
+      const allowed = response.status === 401 || response.status === 403 ? 2 : 3;
+      if (!retryable || attempt >= allowed) {
+        throw failure(response.status);
+      }
+    } catch (error) {
+      if (error instanceof OpenSeaError) throw error;
+      if (attempt >= 3) {
+        throw new OpenSeaError("Could not reach OpenSea. Try again in a moment.", 502, "unavailable");
+      }
+    }
+    await sleep(200 * attempt);
+  }
+  throw failure(lastStatus);
+}
+
+function failure(status: number): OpenSeaError {
+  if (status === 401 || status === 403) {
+    return new OpenSeaError("OpenSea rejected the API key for this request.", 502, "auth");
+  }
+  if (status === 404) {
+    return new OpenSeaError("No OpenSea collection matches that slug.", 404, "not_found");
+  }
+  if (status === 429) {
+    return new OpenSeaError("OpenSea rate-limited this request. Wait a minute and try again.", 502, "rate");
+  }
+  if (status === 400) {
+    return new OpenSeaError("OpenSea rejected that collection or wallet.", 400, "unavailable");
+  }
+  return new OpenSeaError("OpenSea didn't return this data. Try again in a moment.", 502, "unavailable");
+}
+
+function parseCollection(body: Record<string, unknown>, slug: string): CollectionInfo {
+  const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : slug;
+  const chains: string[] = [];
+  const contracts = new Set<string>();
+  if (Array.isArray(body.contracts)) {
+    for (const item of body.contracts) {
+      if (!item || typeof item !== "object") continue;
+      const chain = String((item as { chain?: unknown }).chain ?? "").toLowerCase();
+      const address = String((item as { address?: unknown }).address ?? "").toLowerCase();
+      if (!chain || !/^0x[a-f0-9]{40}$/.test(address)) continue;
+      contracts.add(`${chain}:${address}`);
+      if (!chains.includes(chain)) chains.push(chain);
+    }
+  }
+  const currencies: EthCurrency[] = [];
+  const pricing = body.pricing_currencies;
+  if (pricing && typeof pricing === "object") {
+    for (const value of Object.values(pricing as Record<string, unknown>)) {
+      const currency = currencyFromUnknown(value);
+      if (currency) currencies.push(currency);
+    }
+  }
+  const supply = typeof body.total_supply === "number" && body.total_supply >= 0 ? body.total_supply : null;
+  return {
+    name,
+    slug,
+    imageUrl: httpsUrl(body.image_url),
+    chains,
+    contracts,
+    supply,
+    currencies,
+    ethUsdHint: readEthUsdHint(pricing),
+  };
+}
+
+function parseStats(body: Record<string, unknown>): StatsInfo {
+  const total =
+    body.total && typeof body.total === "object" ? (body.total as Record<string, unknown>) : {};
+  const salesCount = typeof total.sales === "number" && total.sales >= 0 ? total.sales : null;
+  const symbol = typeof total.floor_price_symbol === "string" ? total.floor_price_symbol.toUpperCase() : null;
+  const price = total.floor_price;
+  if ((typeof price !== "number" && typeof price !== "string") || (symbol != null && symbol !== "ETH" && symbol !== "WETH")) {
+    return { floorWei: null, salesCount, source: null };
+  }
+  try {
+    const floorWei = typeof price === "number" ? numberToWei(price) : decimalToWei(price);
+    if (floorWei < 0n) return { floorWei: null, salesCount, source: null };
+    return { floorWei, salesCount, source: "stats" };
+  } catch {
+    return { floorWei: null, salesCount, source: null };
+  }
+}
+
+function readEthUsdHint(pricing: unknown): number | null {
+  if (!pricing || typeof pricing !== "object") return null;
+  const rows = Object.values(pricing as Record<string, unknown>);
+  const preferred = rows.find((row) => symbolOf(row) === "ETH") ?? rows.find((row) => symbolOf(row) === "WETH");
+  if (!preferred || typeof preferred !== "object") return null;
+  const raw = (preferred as { usd_price?: unknown }).usd_price;
+  const amount = typeof raw === "number" ? raw : Number(raw);
+  return Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+
+function symbolOf(value: unknown): string {
+  if (!value || typeof value !== "object") return "";
+  return String((value as { symbol?: unknown }).symbol ?? "").toUpperCase();
+}
+
+function readEvents(body: Record<string, unknown>): { items: RawEvent[]; next: string | null } {
+  const items = Array.isArray(body.asset_events) ? (body.asset_events as RawEvent[]) : [];
+  const next = typeof body.next === "string" && body.next.length > 0 ? body.next : null;
+  return { items, next };
+}
+
+function readHolding(
+  nft: unknown,
+  chain: string,
+  slug: string,
+  contracts: Set<string>,
+): { token: string; qty: bigint } | null {
+  if (!nft || typeof nft !== "object") return null;
+  const row = nft as {
+    identifier?: string | number;
+    contract?: string;
+    collection?: string;
+    quantity?: number | string;
+    quantity_string?: string;
+  };
+  if (row.collection && row.collection.toLowerCase() !== slug) return null;
+  const contract = (row.contract ?? "").toLowerCase();
+  if (!contract) return null;
+  if (contracts.size > 0 && !contracts.has(`${chain}:${contract}`)) return null;
+  const identifier = row.identifier == null ? "" : String(row.identifier);
+  if (!identifier) return null;
+  const qty = parseNftQty(row.quantity_string ?? row.quantity);
+  if (qty <= 0n) return null;
+  return { token: `${chain}:${contract}:${identifier}`, qty };
+}
+
+function parseNftQty(value: number | string | undefined): bigint {
+  if (value == null) return 1n;
+  if (typeof value === "string" && /^\d+$/.test(value)) return BigInt(value);
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) return BigInt(value);
+  return 1n;
+}
+
+function involvesWallet(event: RawEvent, wallet: string): boolean {
+  return [event.buyer, event.seller, event.from_address, event.to_address].some(
+    (value) => typeof value === "string" && value.toLowerCase() === wallet,
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function ethTokenDecimals(currencies: EthCurrency[]): Map<string, number> {
+  const tokens = new Map<string, number>([[ZERO, 18]]);
+  for (const currency of currencies) {
+    if (
+      currency.symbol === "ETH" ||
+      currency.symbol === "WETH" ||
+      currency.ethPerTokenWei === 10n ** 18n
+    ) {
+      tokens.set(currency.address, currency.decimals);
+    }
+  }
+  return tokens;
+}

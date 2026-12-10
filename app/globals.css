@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html,
+body {
+  background: #090b10;
+  color: #f4f1ea;
+}
+
+body {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  background-image: radial-gradient(900px 420px at 50% -10%, rgba(232, 201, 138, 0.08), transparent 55%);
+  min-height: 100%;
+}
+
+:focus-visible {
+  outline: 2px solid #e8c98a;
+  outline-offset: 2px;
+}
+
+::selection {
+  background: rgba(232, 201, 138, 0.35);
+}

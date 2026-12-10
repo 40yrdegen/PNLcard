@@ -1,0 +1,316 @@
+import { roiPercent } from "./money";
+import type { SaleLeg, TransferLeg } from "./types";
+
+export type HoldingInput = {
+  token: string;
+  qty: bigint;
+};
+
+export type ComputeInput = {
+  sales: SaleLeg[];
+  transfers: TransferLeg[];
+  holdings: HoldingInput[] | null;
+  floorWei: bigint | null;
+  partial: boolean;
+  holdingsNote: string | null;
+  holdingsEstimated: boolean;
+  floorSource: "stats" | "best_ask" | "unavailable";
+};
+
+export type ComputeResult = {
+  boughtCount: bigint;
+  spentWei: bigint;
+  avgWei: bigint | null;
+  soldCount: bigint;
+  receivedWei: bigint;
+  heldCount: bigint;
+  heldValueWei: bigint | null;
+  realizedWei: bigint;
+  unrealizedWei: bigint | null;
+  totalWei: bigint | null;
+  roiPct: string | null;
+  notes: string[];
+  cardNote: string | null;
+  partial: boolean;
+};
+
+type Lot = {
+  qty: bigint;
+  cost: bigint | null;
+};
+
+type Action = {
+  ts: number;
+  order: number;
+  tx: string;
+  token: string;
+  kind: "acquire" | "dispose";
+  qty: bigint;
+  amount: bigint | null;
+  source: "buy" | "sell" | "mint" | "transfer";
+  mintZero: boolean;
+};
+
+export function computePnl(input: ComputeInput): ComputeResult {
+  const sales = input.sales.map((sale) => ({ ...sale }));
+  const bundledOrders = splitBundles(sales);
+  const saleTokens = new Set(sales.map((sale) => `${sale.tx}:${sale.token}`));
+  const transfers = input.transfers.filter((transfer) => !saleTokens.has(`${transfer.tx}:${transfer.token}`));
+
+  const actions: Action[] = [];
+  for (const sale of sales) {
+    actions.push({
+      ts: sale.ts,
+      order: sale.side === "buy" ? 0 : 1,
+      tx: sale.tx,
+      token: sale.token,
+      kind: sale.side === "buy" ? "acquire" : "dispose",
+      qty: sale.qty,
+      amount: sale.paymentWei,
+      source: sale.side === "buy" ? "buy" : "sell",
+      mintZero: false,
+    });
+  }
+  for (const transfer of transfers) {
+    const mintZero = transfer.mint && transfer.direction === "in" && transfer.mintCostWei == null;
+    actions.push({
+      ts: transfer.ts,
+      order: transfer.direction === "in" ? 0 : 1,
+      tx: transfer.tx,
+      token: transfer.token,
+      kind: transfer.direction === "in" ? "acquire" : "dispose",
+      qty: transfer.qty,
+      amount: transfer.mint && transfer.direction === "in" ? (transfer.mintCostWei ?? 0n) : null,
+      source: transfer.mint && transfer.direction === "in" ? "mint" : "transfer",
+      mintZero,
+    });
+  }
+  actions.sort((a, b) => a.ts - b.ts || a.order - b.order || (a.tx < b.tx ? -1 : a.tx > b.tx ? 1 : 0));
+
+  const inventory = new Map<string, Lot[]>();
+  let boughtCount = 0n;
+  let spentWei = 0n;
+  let pricedBuyQty = 0n;
+  let soldCount = 0n;
+  let receivedWei = 0n;
+  let capitalWei = 0n;
+  let realizedWei = 0n;
+  let mintZeroCount = 0n;
+  let transferOutCount = 0n;
+  let unpricedQty = 0n;
+  let excludedProceedsWei = 0n;
+  let weth = false;
+
+  for (const sale of sales) {
+    if (sale.weth) weth = true;
+  }
+
+  for (const action of actions) {
+    if (action.source === "buy") {
+      boughtCount += action.qty;
+      if (action.amount == null) unpricedQty += action.qty;
+      else {
+        spentWei += action.amount;
+        pricedBuyQty += action.qty;
+        capitalWei += action.amount;
+      }
+    } else if (action.source === "sell") {
+      soldCount += action.qty;
+      if (action.amount == null) unpricedQty += action.qty;
+      else receivedWei += action.amount;
+    } else if (action.source === "mint") {
+      if (action.mintZero) mintZeroCount += action.qty;
+      if (action.amount != null) capitalWei += action.amount;
+    } else if (action.kind === "dispose") {
+      transferOutCount += action.qty;
+    }
+
+    if (action.kind === "acquire") {
+      const lots = inventory.get(action.token) ?? [];
+      lots.push({
+        qty: action.qty,
+        cost: action.amount,
+      });
+      inventory.set(action.token, lots);
+      continue;
+    }
+
+    let left = action.qty;
+    let allocated = 0n;
+    const lots = inventory.get(action.token) ?? [];
+    while (left > 0n) {
+      const lot = lots[0];
+      if (!lot) {
+        if (action.source === "sell" && action.amount != null) {
+          excludedProceedsWei += action.amount - allocated;
+        }
+        break;
+      }
+      const take = left < lot.qty ? left : lot.qty;
+      const finishing = take === left;
+      const portion =
+        action.amount == null
+          ? null
+          : finishing
+            ? action.amount - allocated
+            : (action.amount * take) / action.qty;
+      if (portion != null) allocated += portion;
+      const cost = lot.cost == null ? null : take === lot.qty ? lot.cost : (lot.cost * take) / lot.qty;
+      if (lot.cost != null && cost != null) lot.cost -= cost;
+      lot.qty -= take;
+      if (lot.qty === 0n) lots.shift();
+      left -= take;
+      if (action.source === "sell" && portion != null && cost != null) {
+        realizedWei += portion - cost;
+      } else if (action.source === "sell" && portion != null && cost == null) {
+        excludedProceedsWei += portion;
+      }
+    }
+    inventory.set(action.token, lots);
+  }
+
+  const derived: HoldingInput[] = [];
+  for (const [token, lots] of inventory) {
+    const qty = lots.reduce((sum, lot) => sum + lot.qty, 0n);
+    if (qty > 0n) derived.push({ token, qty });
+  }
+  const heldList = mergeHoldings(input.holdings ?? derived);
+
+  let heldCount = 0n;
+  for (const holding of heldList) heldCount += holding.qty;
+  const heldValueWei = input.floorWei == null ? null : input.floorWei * heldCount;
+
+  let unknownHeld = 0n;
+  let unrealizedWei: bigint | null = input.floorWei == null ? null : 0n;
+  if (input.floorWei != null && unrealizedWei != null) {
+    const floor = input.floorWei;
+    for (const holding of heldList) {
+      let need = holding.qty;
+      const lots = inventory.get(holding.token) ?? [];
+      for (const lot of lots) {
+        if (need === 0n) break;
+        const take = need < lot.qty ? need : lot.qty;
+        if (lot.cost == null) unknownHeld += take;
+        else unrealizedWei += floor * take - (lot.cost * take) / lot.qty;
+        need -= take;
+      }
+      if (need > 0n) unknownHeld += need;
+    }
+  }
+
+  const totalWei = unrealizedWei == null ? null : realizedWei + unrealizedWei;
+  const roiPct = totalWei == null ? null : roiPercent(totalWei, capitalWei);
+
+  const notes: string[] = [];
+  if (input.partial) {
+    notes.push("OpenSea returned more activity than this request loaded. Totals can be missing trades.");
+  }
+  if (input.floorSource === "best_ask") {
+    notes.push("Collection stats were unavailable, so the floor is the best OpenSea ask, including fees.");
+  } else if (input.floorSource === "unavailable") {
+    notes.push("The collection floor was unavailable, so unrealized PnL is blank.");
+  }
+  if (input.holdingsNote) notes.push(input.holdingsNote);
+  if (mintZeroCount > 0n) {
+    notes.push(
+      `${countNoun(mintZeroCount)} had no mint price on OpenSea, so ${mintZeroCount === 1n ? "that cost is" : "those costs are"} 0.`,
+    );
+  }
+  if (unknownHeld > 0n) {
+    notes.push(
+      `${countNoun(unknownHeld)} ${unknownHeld === 1n ? "has" : "have"} no known ETH cost (transfer in, unpriced payment, or missing history) and ${unknownHeld === 1n ? "is" : "are"} left out of unrealized PnL. Floor value still includes ${unknownHeld === 1n ? "it" : "them"}.`,
+    );
+  }
+  if (transferOutCount > 0n) {
+    notes.push(
+      `${countNoun(transferOutCount)} ${transferOutCount === 1n ? "was" : "were"} transferred out with no sale. Proceeds are unknown, so that is not booked as a realized loss.`,
+    );
+  }
+  if (unpricedQty > 0n) {
+    notes.push(
+      `${countNoun(unpricedQty)} ${unpricedQty === 1n ? "was" : "were"} paid in a token OpenSea did not price in ETH, so ${unpricedQty === 1n ? "that amount is" : "those amounts are"} left out of the ETH totals.`,
+    );
+  }
+  if (excludedProceedsWei > 0n) {
+    notes.push("Some sales had no ETH cost basis, so those proceeds are not included in realized PnL.");
+  }
+  if (bundledOrders > 0) {
+    notes.push(
+      bundledOrders === 1
+        ? "One bundle order repeated a single payment across its items, so that payment was split across them."
+        : `${bundledOrders} bundle orders repeated a single payment across their items, so each payment was split across its items.`,
+    );
+  }
+  if (weth) notes.push("WETH is counted 1:1 with ETH.");
+
+  const caveats: string[] = [];
+  if (input.partial) caveats.push("History incomplete");
+  if (input.floorSource === "best_ask") caveats.push("Floor is the best ask");
+  if (input.floorSource === "unavailable") caveats.push("Floor unavailable");
+  if (input.holdingsEstimated) caveats.push("Holdings estimated");
+  if (mintZeroCount > 0n) caveats.push("Mint price missing, cost 0");
+  if (unknownHeld > 0n) caveats.push("Some holdings excluded from PnL");
+  if (unpricedQty > 0n || excludedProceedsWei > 0n) caveats.push("Some payments not in ETH");
+  if (bundledOrders > 0) caveats.push("Bundle payment split");
+  if (weth) caveats.push("WETH = ETH");
+  const cardNote = caveats.length > 0 ? caveats.join(" · ") : null;
+
+  const avgWei = pricedBuyQty > 0n ? spentWei / pricedBuyQty : null;
+
+  return {
+    boughtCount,
+    spentWei,
+    avgWei,
+    soldCount,
+    receivedWei,
+    heldCount,
+    heldValueWei,
+    realizedWei,
+    unrealizedWei,
+    totalWei,
+    roiPct,
+    notes,
+    cardNote,
+    partial: input.partial,
+  };
+}
+
+function splitBundles(sales: SaleLeg[]): number {
+  const groups = new Map<string, SaleLeg[]>();
+  for (const sale of sales) {
+    if (!sale.orderHash || sale.paymentWei == null) continue;
+    const key = `${sale.orderHash}|${sale.side}|${sale.paymentWei.toString()}|${sale.symbol}`;
+    const group = groups.get(key) ?? [];
+    group.push(sale);
+    groups.set(key, group);
+  }
+  let bundles = 0;
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const full = group[0].paymentWei;
+    if (full == null) continue;
+    const totalQty = group.reduce((sum, sale) => sum + sale.qty, 0n);
+    if (totalQty <= 0n) continue;
+    let allocated = 0n;
+    group.forEach((sale, index) => {
+      const share = index === group.length - 1 ? full - allocated : (full * sale.qty) / totalQty;
+      allocated += share;
+      sale.paymentWei = share;
+    });
+    bundles += 1;
+  }
+  return bundles;
+}
+
+function mergeHoldings(holdings: HoldingInput[]): HoldingInput[] {
+  const merged = new Map<string, bigint>();
+  for (const holding of holdings) {
+    if (holding.qty <= 0n) continue;
+    merged.set(holding.token, (merged.get(holding.token) ?? 0n) + holding.qty);
+  }
+  return [...merged.entries()].map(([token, qty]) => ({ token, qty }));
+}
+
+function countNoun(qty: bigint): string {
+  return qty === 1n ? "1 NFT" : `${qty.toString()} NFTs`;
+}
