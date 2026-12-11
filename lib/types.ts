@@ -16,6 +16,8 @@ export type TransferLeg = {
   direction: "in" | "out";
   mint: boolean;
   mintCostWei: bigint | null;
+  /** Paid in a token we will not guess a price for. Cost stays unknown. */
+  mintCostUnknown?: boolean;
   tx: string;
   ts: number;
 };

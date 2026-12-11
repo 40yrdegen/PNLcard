@@ -1,5 +1,6 @@
 import { HttpError } from "./http-error";
 import { listingAskWei } from "./listing";
+import { applyOnChainMintCosts } from "./mint-cost";
 import { normalizeActivity } from "./normalize";
 import { computePnl } from "./pnl";
 import {
@@ -137,9 +138,10 @@ export async function loadPnl(input: {
     collection.currencies,
     slug,
   );
+  const mintCosts = await applyOnChainMintCosts(normalized.transfers, addresses);
   const result = computePnl({
     sales: normalized.sales,
-    transfers: normalized.transfers,
+    transfers: mintCosts.transfers,
     holdings,
     floorWei,
     partial: partial || holdingsPartial,
@@ -182,14 +184,14 @@ export async function loadPnl(input: {
     unrealizedWei: result.unrealizedWei == null ? null : result.unrealizedWei.toString(),
     totalWei: result.totalWei == null ? null : result.totalWei.toString(),
     roiPct: result.roiPct,
-    notes:
-      normalized.internalMoves > 0
-        ? [
-            ...result.notes,
-            "Transfers and sales between the wallets on this card are internal moves, not buys or sells.",
-          ]
-        : result.notes,
-    cardNote: result.cardNote,
+    notes: [
+      ...result.notes,
+      ...mintCosts.notes,
+      ...(normalized.internalMoves > 0
+        ? ["Transfers and sales between the wallets on this card are internal moves, not buys or sells."]
+        : []),
+    ],
+    cardNote: [result.cardNote, mintCosts.cardNote].filter(Boolean).join(" · ") || null,
     partial: result.partial,
   };
 }

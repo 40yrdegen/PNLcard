@@ -72,7 +72,9 @@ export function computePnl(input: ComputeInput): ComputeResult {
     });
   }
   for (const transfer of transfers) {
-    const mintZero = transfer.mint && transfer.direction === "in" && transfer.mintCostWei == null;
+    const mintIn = transfer.mint && transfer.direction === "in";
+    const mintUnknown = mintIn && transfer.mintCostUnknown === true;
+    const mintZero = mintIn && !mintUnknown && transfer.mintCostWei == null;
     actions.push({
       ts: transfer.ts,
       order: transfer.direction === "in" ? 0 : 1,
@@ -80,8 +82,8 @@ export function computePnl(input: ComputeInput): ComputeResult {
       token: transfer.token,
       kind: transfer.direction === "in" ? "acquire" : "dispose",
       qty: transfer.qty,
-      amount: transfer.mint && transfer.direction === "in" ? (transfer.mintCostWei ?? 0n) : null,
-      source: transfer.mint && transfer.direction === "in" ? "mint" : "transfer",
+      amount: mintIn ? (mintUnknown ? null : (transfer.mintCostWei ?? 0n)) : null,
+      source: mintIn ? "mint" : "transfer",
       mintZero,
     });
   }
@@ -96,6 +98,7 @@ export function computePnl(input: ComputeInput): ComputeResult {
   let capitalWei = 0n;
   let realizedWei = 0n;
   let mintZeroCount = 0n;
+  let mintUnknownCount = 0n;
   let transferOutCount = 0n;
   let unpricedQty = 0n;
   let excludedProceedsWei = 0n;
@@ -120,6 +123,7 @@ export function computePnl(input: ComputeInput): ComputeResult {
       else receivedWei += action.amount;
     } else if (action.source === "mint") {
       if (action.mintZero) mintZeroCount += action.qty;
+      else if (action.amount == null) mintUnknownCount += action.qty;
       if (action.amount != null) capitalWei += action.amount;
     } else if (action.kind === "dispose") {
       transferOutCount += action.qty;
@@ -213,7 +217,12 @@ export function computePnl(input: ComputeInput): ComputeResult {
   if (input.holdingsNote) notes.push(input.holdingsNote);
   if (mintZeroCount > 0n) {
     notes.push(
-      `${countNoun(mintZeroCount)} had no mint price on OpenSea, so ${mintZeroCount === 1n ? "that cost is" : "those costs are"} 0.`,
+      `${countNoun(mintZeroCount)} had no mint price on OpenSea or on chain, so ${mintZeroCount === 1n ? "that cost is" : "those costs are"} 0.`,
+    );
+  }
+  if (mintUnknownCount > 0n) {
+    notes.push(
+      `${countNoun(mintUnknownCount)} ${mintUnknownCount === 1n ? "was" : "were"} minted with a token other than ETH or WETH, so ${mintUnknownCount === 1n ? "its" : "their"} cost was left unknown.`,
     );
   }
   if (unknownHeld > 0n) {
@@ -249,6 +258,7 @@ export function computePnl(input: ComputeInput): ComputeResult {
   if (input.floorSource === "unavailable") caveats.push("Floor unavailable");
   if (input.holdingsEstimated) caveats.push("Holdings estimated");
   if (mintZeroCount > 0n) caveats.push("Mint price missing, cost 0");
+  if (mintUnknownCount > 0n) caveats.push("Mint paid in another token");
   if (unknownHeld > 0n) caveats.push("Some holdings excluded from PnL");
   if (unpricedQty > 0n || excludedProceedsWei > 0n) caveats.push("Some payments not in ETH");
   if (bundledOrders > 0) caveats.push("Bundle payment split");

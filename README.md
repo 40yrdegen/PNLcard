@@ -21,12 +21,14 @@ Open http://localhost:3000.
 
 ## Environment
 
-`OPENSEA_API_KEY` is a server-side OpenSea API key. The browser never receives it. On Vercel, add the same variable for Production and Preview. No other configuration is required.
+`OPENSEA_API_KEY` is a server-side OpenSea API key. The browser never receives it. On Vercel, add the same variable for Production and Preview.
+
+`BLOCKSCOUT_API_KEY` is optional. When it is set, mint transactions are read from Blockscout. Without it, the app uses public chain RPCs. No other configuration is required.
 
 ## Data notes
 
 - Buys and sells come from OpenSea sale events. WETH is counted 1:1 with ETH. Other tokens are included only when OpenSea prices them in ETH.
-- Mints use a mint price when the event includes one. Otherwise the cost is 0 and the card says so.
-- NFTs transferred in without a sale count as held and are valued at the floor, and they are left out of PnL.
+- Mints use the ETH or WETH paid in the mint transaction, split across the tokens that wallet minted in that same transaction. Gas is not included. A free mint costs 0. A mint paid in another token is left unknown.
+- NFTs transferred in without a mint or a purchase have an unknown cost. They still count as held at the floor, and they are left out of PnL.
 - Holdings are marked at the current collection floor.
 - If account history is rejected, the app scans collection sales instead when the collection is small enough to scan, and it says so. It does not invent numbers.
