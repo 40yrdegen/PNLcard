@@ -289,7 +289,9 @@ function splitBundles(sales: SaleLeg[]): number {
   const groups = new Map<string, SaleLeg[]>();
   for (const sale of sales) {
     if (!sale.orderHash || sale.paymentWei == null) continue;
-    const key = `${sale.orderHash}|${sale.side}|${sale.paymentWei.toString()}|${sale.symbol}`;
+    // One payment can never span transactions: five same-priced buys in five
+    // txs are five payments, not one bundle. Group within a single tx only.
+    const key = `${sale.tx}|${sale.orderHash}|${sale.side}|${sale.paymentWei.toString()}|${sale.symbol}`;
     const group = groups.get(key) ?? [];
     group.push(sale);
     groups.set(key, group);

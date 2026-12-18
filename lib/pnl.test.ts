@@ -217,6 +217,25 @@ describe("pnl", () => {
     assert.equal(result.spentWei, decimalToWei("1"));
     assert.match(result.notes.join(" "), /bundle/i);
   });
+
+  it("keeps same-priced buys in separate transactions as separate payments", () => {
+    const result = computePnl(
+      input({
+        sales: [
+          buy(TOKEN, "0.0009", { orderHash: "0xorder", tx: "0xtx1" }),
+          buy(TOKEN_B, "0.0009", { orderHash: "0xorder", tx: "0xtx2" }),
+        ],
+        holdings: [
+          { token: TOKEN, qty: 1n },
+          { token: TOKEN_B, qty: 1n },
+        ],
+        floorWei: decimalToWei("0.0034"),
+      }),
+    );
+    assert.equal(result.boughtCount, 2n);
+    assert.equal(result.spentWei, decimalToWei("0.0018"));
+    assert.doesNotMatch(result.notes.join(" "), /bundle/i);
+  });
 });
 
 describe("normalize", () => {
