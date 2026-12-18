@@ -13,6 +13,7 @@ export function PnlExplorer() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedImage, setCopiedImage] = useState(false);
   const [hideImage, setHideImage] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -91,15 +92,15 @@ export function PnlExplorer() {
     return () => observer.disconnect();
   }, []);
 
-  async function download(dropImage = false) {
+  async function renderPng(dropImage = false): Promise<string | null> {
     const node = cardRef.current;
-    if (!node) return;
+    if (!node) return null;
     if (dropImage) setHideImage(true);
     await document.fonts.ready;
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
     try {
       const { toPng } = await import("html-to-image");
-      const dataUrl = await toPng(node, {
+      return await toPng(node, {
         width: CARD_WIDTH,
         height: CARD_HEIGHT,
         pixelRatio: 2,
@@ -107,18 +108,41 @@ export function PnlExplorer() {
         backgroundColor: "#070a08",
         style: { transform: "none", margin: "0" },
       });
-      const link = document.createElement("a");
-      link.href = dataUrl;
-      link.download = `pnl-${card?.collection.slug ?? "card"}.png`;
-      link.click();
     } catch {
-      if (!dropImage) {
-        await download(true);
-        return;
-      }
-      setError("Could not export the PNG. Try again.");
+      if (!dropImage) return renderPng(true);
+      return null;
     } finally {
       setHideImage(false);
+    }
+  }
+
+  async function download() {
+    const dataUrl = await renderPng();
+    if (!dataUrl) {
+      setError("Could not export the PNG. Try again.");
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = `pnl-${card?.collection.slug ?? "card"}.png`;
+    link.click();
+  }
+
+  async function copyImage() {
+    try {
+      // Safari requires the ClipboardItem to be created synchronously with a
+      // promise for the blob, so the render happens inside the promise.
+      const blobPromise = (async () => {
+        const dataUrl = await renderPng();
+        if (!dataUrl) throw new Error("render failed");
+        const response = await fetch(dataUrl);
+        return response.blob();
+      })();
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })]);
+      setCopiedImage(true);
+      window.setTimeout(() => setCopiedImage(false), 2000);
+    } catch {
+      setError("Could not copy the image. Download it instead.");
     }
   }
 
@@ -247,7 +271,14 @@ export function PnlExplorer() {
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
             type="button"
-            onClick={() => void download(false)}
+            onClick={() => void copyImage()}
+            className="h-10 rounded-xl bg-[#d6ff4a] px-4 text-sm font-semibold text-[#07140a]"
+          >
+            {copiedImage ? "Image copied" : "Copy image"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void download()}
             className="h-10 rounded-xl border border-[#d6ff4a]/50 px-4 text-sm font-semibold text-[#d6ff4a]"
           >
             Download card as PNG
