@@ -199,7 +199,7 @@ describe("pnl", () => {
     assert.match(result.notes.join(" "), /no known ETH cost/);
   });
 
-  it("splits one repeated bundle payment across the items", () => {
+  it("counts each item's payment in a shared order separately", () => {
     const result = computePnl(
       input({
         sales: [
@@ -214,8 +214,8 @@ describe("pnl", () => {
       }),
     );
     assert.equal(result.boughtCount, 2n);
-    assert.equal(result.spentWei, decimalToWei("1"));
-    assert.match(result.notes.join(" "), /bundle/i);
+    assert.equal(result.spentWei, decimalToWei("2"));
+    assert.match(result.notes.join(" "), /counted on its own/i);
   });
 
   it("keeps same-priced buys in separate transactions as separate payments", () => {

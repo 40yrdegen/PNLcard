@@ -319,7 +319,7 @@ export function PnlExplorer() {
           <li>NFTs transferred in without a sale stay in the holding count and the floor value, and stay out of PnL.</li>
           <li>What is still held is marked at the current collection floor, not the last sale.</li>
           <li>Realized PnL matches each sale to the oldest known cost for that token.</li>
-          <li>A bundle order that repeats one payment across several items has that payment split across them.</li>
+          <li>An order that fills several items in one transaction has each item&apos;s reported payment counted on its own.</li>
         </ul>
       </details>
     </main>

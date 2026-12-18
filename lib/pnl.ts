@@ -53,7 +53,7 @@ type Action = {
 
 export function computePnl(input: ComputeInput): ComputeResult {
   const sales = input.sales.map((sale) => ({ ...sale }));
-  const bundledOrders = splitBundles(sales);
+  const bundledOrders = countSharedOrders(sales);
   const saleTokens = new Set(sales.map((sale) => `${sale.tx}:${sale.token}`));
   const transfers = input.transfers.filter((transfer) => !saleTokens.has(`${transfer.tx}:${transfer.token}`));
 
@@ -246,8 +246,8 @@ export function computePnl(input: ComputeInput): ComputeResult {
   if (bundledOrders > 0) {
     notes.push(
       bundledOrders === 1
-        ? "One bundle order repeated a single payment across its items, so that payment was split across them."
-        : `${bundledOrders} bundle orders repeated a single payment across their items, so each payment was split across its items.`,
+        ? "One order filled several items in one transaction. Each item's reported payment is counted on its own."
+        : `${bundledOrders} orders filled several items in one transaction. Each item's reported payment is counted on its own.`,
     );
   }
   if (weth) notes.push("WETH is counted 1:1 with ETH.");
@@ -261,7 +261,7 @@ export function computePnl(input: ComputeInput): ComputeResult {
   if (mintUnknownCount > 0n) caveats.push("Mint paid in another token");
   if (unknownHeld > 0n) caveats.push("Some holdings excluded from PnL");
   if (unpricedQty > 0n || excludedProceedsWei > 0n) caveats.push("Some payments not in ETH");
-  if (bundledOrders > 0) caveats.push("Bundle payment split");
+  if (bundledOrders > 0) caveats.push("Multi-item orders counted per item");
   if (weth) caveats.push("WETH = ETH");
   const cardNote = caveats.length > 0 ? caveats.join(" · ") : null;
 
@@ -285,33 +285,21 @@ export function computePnl(input: ComputeInput): ComputeResult {
   };
 }
 
-function splitBundles(sales: SaleLeg[]): number {
-  const groups = new Map<string, SaleLeg[]>();
+function countSharedOrders(sales: SaleLeg[]): number {
+  // Items that share one order in one transaction are counted per event.
+  // OpenSea reports each fill's own payment (verified on chain against
+  // Seaport OrderFulfilled logs), so splitting a shared payment across the
+  // items would understate the real cost. This only counts the groups so
+  // the card can say they existed.
+  const groups = new Map<string, number>();
   for (const sale of sales) {
     if (!sale.orderHash || sale.paymentWei == null) continue;
-    // One payment can never span transactions: five same-priced buys in five
-    // txs are five payments, not one bundle. Group within a single tx only.
-    const key = `${sale.tx}|${sale.orderHash}|${sale.side}|${sale.paymentWei.toString()}|${sale.symbol}`;
-    const group = groups.get(key) ?? [];
-    group.push(sale);
-    groups.set(key, group);
+    const key = `${sale.tx}|${sale.orderHash}|${sale.side}|${sale.symbol}`;
+    groups.set(key, (groups.get(key) ?? 0) + 1);
   }
-  let bundles = 0;
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const full = group[0].paymentWei;
-    if (full == null) continue;
-    const totalQty = group.reduce((sum, sale) => sum + sale.qty, 0n);
-    if (totalQty <= 0n) continue;
-    let allocated = 0n;
-    group.forEach((sale, index) => {
-      const share = index === group.length - 1 ? full - allocated : (full * sale.qty) / totalQty;
-      allocated += share;
-      sale.paymentWei = share;
-    });
-    bundles += 1;
-  }
-  return bundles;
+  let shared = 0;
+  for (const count of groups.values()) if (count > 1) shared += 1;
+  return shared;
 }
 
 function mergeHoldings(holdings: HoldingInput[]): HoldingInput[] {
