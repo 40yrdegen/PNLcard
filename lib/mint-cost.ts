@@ -3,6 +3,11 @@ import type { TransferLeg } from "./types";
 
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const TRANSFER_SINGLE_TOPIC = "0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62";
+// SeaDropMint(address indexed nftContract, address indexed minter, address indexed feeRecipient,
+//             address payer, uint256 quantityMinted, uint256 unitMintPrice, uint256 feeBps, uint256 dropStageIndex)
+// Relayed/gasless SeaDrop mints carry 0 native value on the outer tx; the real
+// price only exists in this event, so without parsing it a paid mint reads as free.
+const SEADROP_MINT_TOPIC = "0xe90cf9cc0a552cf52ea6ff74ece0f1c8ae8cc9ad630d3181f55ac43ca076b7d6";
 const ZERO_TOPIC = `0x${"0".repeat(64)}`;
 const ZERO_ADDRESS = `0x${"0".repeat(40)}`;
 
@@ -34,10 +39,19 @@ export function priceMintFromChainData(input: {
   const weth = new Set(input.weth.map((token) => token.toLowerCase()));
   let minted = 0n;
   let wethPaid = 0n;
+  let seaDropPaid = 0n;
   let otherErc20 = false;
 
   for (const log of input.logs) {
     const topics = log.topics.map((topic) => topic.toLowerCase());
+    if (topics[0] === SEADROP_MINT_TOPIC && topics.length >= 3) {
+      const minter = topicAddress(topics[2]);
+      if (!wallets.has(minter)) continue;
+      const quantity = wordAt(log.data, 1);
+      const unitPrice = wordAt(log.data, 2);
+      if (quantity != null && quantity > 0n && unitPrice != null) seaDropPaid += quantity * unitPrice;
+      continue;
+    }
     if (topics[0] === TRANSFER_TOPIC && topics.length >= 4 && topics[1] === ZERO_TOPIC) {
       const to = topicAddress(topics[2]);
       if (wallets.has(to)) minted += 1n;
@@ -62,6 +76,7 @@ export function priceMintFromChainData(input: {
 
   if (minted === 0n) return { perTokenWei: null, kind: "unavailable" };
   if (input.valueWei > 0n) return { perTokenWei: input.valueWei / minted, kind: "native" };
+  if (seaDropPaid > 0n) return { perTokenWei: seaDropPaid / minted, kind: "native" };
   if (otherErc20) return { perTokenWei: null, kind: "erc20-unknown" };
   if (wethPaid > 0n) return { perTokenWei: wethPaid / minted, kind: "weth" };
   return { perTokenWei: 0n, kind: "free" };
@@ -140,9 +155,19 @@ async function lookupMintTx(chain: string, txHash: string, wallets: readonly str
 
   const fromBlockscout = await readBlockscout(endpoint.chainId, txHash);
   const chainData = fromBlockscout ?? (await readRpc(endpoint.rpc, txHash));
-  const price = chainData
+  let price = chainData
     ? priceMintFromChainData({ ...chainData, wallets, weth: endpoint.weth })
     : { perTokenWei: null, kind: "unavailable" as const };
+  // Blockscout's token-transfer list never includes mint-module events like
+  // SeaDropMint, so a relayed paid mint looks free there. Re-check the raw RPC
+  // receipt before trusting a free/unavailable verdict from Blockscout data.
+  if (fromBlockscout && (price.kind === "free" || price.kind === "unavailable")) {
+    const rpcData = await readRpc(endpoint.rpc, txHash);
+    if (rpcData) {
+      const rpcPrice = priceMintFromChainData({ ...rpcData, wallets, weth: endpoint.weth });
+      if (rpcPrice.kind !== "unavailable") price = rpcPrice;
+    }
+  }
   remember(cacheKey, price);
   return price;
 }
