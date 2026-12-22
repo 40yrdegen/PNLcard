@@ -71,7 +71,7 @@ export function PnlCardView({
           </div>
 
           <div className="w-[340px] shrink-0">
-            <StatRow label="Bought" primary={formatCount(card.bought.count)} secondary={`${formatEth(BigInt(card.bought.spentWei))} ETH spent`} />
+            <StatRow label="Mint / Bought" primary={formatCount(card.bought.count)} secondary={`${formatEth(BigInt(card.bought.spentWei))} ETH spent`} />
             <StatRow label="Sold" primary={formatCount(card.sold.count)} secondary={`${formatEth(BigInt(card.sold.receivedWei))} ETH received`} />
             <StatRow
               label="Held"

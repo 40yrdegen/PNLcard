@@ -122,8 +122,16 @@ export function computePnl(input: ComputeInput): ComputeResult {
       if (action.amount == null) unpricedQty += action.qty;
       else receivedWei += action.amount;
     } else if (action.source === "mint") {
+      // Mints count as acquisitions on the card ("Mint / Bought"): paid mints
+      // add their chain-read cost to spend and the priced-average denominator;
+      // free mints add to the count only.
+      boughtCount += action.qty;
       if (action.mintZero) mintZeroCount += action.qty;
       else if (action.amount == null) mintUnknownCount += action.qty;
+      else {
+        spentWei += action.amount;
+        pricedBuyQty += action.qty;
+      }
       if (action.amount != null) capitalWei += action.amount;
     } else if (action.kind === "dispose") {
       transferOutCount += action.qty;
