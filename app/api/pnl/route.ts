@@ -2,9 +2,17 @@ import { connection } from "next/server";
 import { HttpError } from "@/lib/http-error";
 import { loadPnl } from "@/lib/load-pnl";
 import { MAX_WALLETS, parseAddressList, parseCollectionSlug } from "@/lib/parse";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export async function GET(request: Request) {
   await connection();
+  const retryAfter = rateLimit(clientIp(request));
+  if (retryAfter != null) {
+    return new Response(JSON.stringify({ error: "Too many requests. Slow down." }), {
+      status: 429,
+      headers: { "content-type": "application/json", "retry-after": String(retryAfter) },
+    });
+  }
   const url = new URL(request.url);
   const addressInput = url.searchParams.getAll("address").join(",");
   const collectionInput = url.searchParams.get("collection") ?? "";
