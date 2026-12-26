@@ -169,7 +169,8 @@ describe("pnl", () => {
         floorWei: decimalToWei("0.2"),
       }),
     );
-    assert.equal(result.boughtCount, 0n);
+    // Mints count in the Mint / Bought tile since d5734dc, even when unpriced.
+    assert.equal(result.boughtCount, 1n);
     assert.equal(result.unrealizedWei, decimalToWei("0.2"));
     assert.equal(result.roiPct, null);
     assert.match(result.notes.join(" "), /no mint price/);
