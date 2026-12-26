@@ -1,17 +1,18 @@
 import Link from "next/link";
 
-export type ToolKey = "pnl" | "playbook";
+export type ToolKey = "pnl" | "playbook" | "mover";
 
-// Mover and Bag join this list when they ship. No dead tabs until then.
+// Bag joins this list when it ships. No dead tabs until then.
 const TOOLS: { key: ToolKey; href: string; label: string }[] = [
   { key: "pnl", href: "/", label: "PnL card" },
   { key: "playbook", href: "/playbook", label: "Mint Playbook" },
+  { key: "mover", href: "/mover", label: "Floor Mover" },
 ];
 
 export function ToolTabs({ active }: { active: ToolKey }) {
   return (
     <nav aria-label="Tools" className="mb-5">
-      <ul className="flex gap-2">
+      <ul className="flex flex-wrap gap-2">
         {TOOLS.map((tool) => {
           const current = tool.key === active;
           return (

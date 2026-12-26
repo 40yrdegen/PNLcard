@@ -48,6 +48,23 @@ export function receiptCaption(name: string, stampLabel: string | null): string 
   return `${name} playbook vs result: ${verdict} Receipt below, quoting my original playbook.`;
 }
 
+/** Values arrive already formatted, for example floor "0.0884 ETH", move "+12.5%". */
+export function moverCaption(input: { name: string; floor: string | null; move: string | null; depthLine: string | null }): string {
+  if (!input.floor) return `${input.name} floor check. Made with the ${BRAND} card.`;
+  const parts = [`${input.name} floor: ${input.floor}`];
+  if (input.move) parts.push(`${input.move} in 24h based on sales`);
+  let text = `${parts.join(", ")}.`;
+  if (input.depthLine) text += ` ${input.depthLine}.`;
+  return `${text} Made with the ${BRAND} card.`;
+}
+
+export function bagCaption(input: { total: string; collections: number; topBag: string | null }): string {
+  const noun = input.collections === 1 ? "collection" : "collections";
+  let text = `My Robinhood bag: ${input.total} at floor across ${input.collections} ${noun}.`;
+  if (input.topBag) text += ` Top bag: ${input.topBag}.`;
+  return `${text} Made with the ${BRAND} card.`;
+}
+
 export function hasDash(text: string): boolean {
   return /[–—]/.test(text);
 }

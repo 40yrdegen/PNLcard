@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { SHARED_CACHE, errorResponse, jsonError, siteRateLimited } from "@/lib/api-response";
 import { loadPnl } from "@/lib/load-pnl";
+import { getOpenSeaKey, MISSING_KEY_MESSAGE } from "@/lib/opensea";
 import { MAX_WALLETS, parseAddressList, parseCollectionSlug } from "@/lib/parse";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -32,9 +33,9 @@ export async function GET(request: Request) {
     return jsonError("Enter an OpenSea collection URL or a collection slug.", 400);
   }
 
-  const apiKey = process.env.OPENSEA_API_KEY?.trim();
+  const apiKey = getOpenSeaKey();
   if (!apiKey) {
-    return jsonError("OPENSEA_API_KEY is not set on the server.", 500);
+    return jsonError(MISSING_KEY_MESSAGE, 500);
   }
 
   try {

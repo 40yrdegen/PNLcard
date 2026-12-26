@@ -1,6 +1,7 @@
 import { connection } from "next/server";
-import { SHARED_CACHE, errorResponse, jsonError, siteRateLimited } from "@/lib/api-response";
-import { fetchCollection } from "@/lib/opensea";
+import { TOOL_CACHE, errorResponse, jsonError, siteRateLimited } from "@/lib/api-response";
+import { getOpenSeaKey, MISSING_KEY_MESSAGE } from "@/lib/opensea";
+import { cachedCollection } from "@/lib/opensea-cached";
 import { parseCollectionSlug } from "@/lib/parse";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
@@ -23,19 +24,19 @@ export async function GET(request: Request) {
   if (!slug) {
     return jsonError("Enter an OpenSea collection URL or a collection slug.", 400);
   }
-  const apiKey = process.env.OPENSEA_API_KEY?.trim();
+  const apiKey = getOpenSeaKey();
   if (!apiKey) {
-    return jsonError("OPENSEA_API_KEY is not set on the server.", 500);
+    return jsonError(MISSING_KEY_MESSAGE, 500);
   }
   try {
-    const collection = await fetchCollection(slug, apiKey);
+    const collection = await cachedCollection(slug, apiKey);
     const summary: CollectionSummary = {
       name: collection.name,
       slug,
       imageUrl: collection.imageUrl,
       supply: collection.supply,
     };
-    return Response.json(summary, { headers: { "Cache-Control": SHARED_CACHE } });
+    return Response.json(summary, { headers: { "Cache-Control": TOOL_CACHE } });
   } catch (error) {
     return errorResponse(error, "collection route");
   }

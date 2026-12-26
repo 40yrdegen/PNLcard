@@ -1,3 +1,4 @@
+import { amountFromDecimal, type Amount } from "./amount";
 import { HttpError } from "./http-error";
 import { currencyFromUnknown } from "./normalize";
 import { decimalToWei, numberToWei } from "./money";
@@ -47,6 +48,14 @@ export type StatsInfo = {
   salesCount: number | null;
   source: "stats" | null;
 };
+
+/** The server's OpenSea key, read in one place so routes never repeat the env name. */
+export function getOpenSeaKey(): string | null {
+  const key = process.env.OPENSEA_API_KEY?.trim();
+  return key ? key : null;
+}
+
+export const MISSING_KEY_MESSAGE = "The OpenSea API key is not set on the server.";
 
 export async function fetchCollection(slug: string, apiKey: string): Promise<CollectionInfo> {
   const path = `/api/v2/collections/${encodeURIComponent(slug)}`;
@@ -154,6 +163,108 @@ export async function fetchBestAsk(
   } catch {
     return null;
   }
+}
+
+export type FloorStats = {
+  /** Floor in whatever currency OpenSea quotes it in. Null when there is no floor. */
+  floor: Amount | null;
+  oneDaySales: number | null;
+};
+
+/**
+ * Collection stats with the floor in its own currency. fetchStats (used by the PnL card)
+ * only accepts ETH floors; this keeps stablecoin floors so the card can show the right unit.
+ * GET /api/v2/collections/{slug}/stats
+ */
+export async function fetchFloorStats(slug: string, apiKey: string): Promise<FloorStats> {
+  const path = `/api/v2/collections/${encodeURIComponent(slug)}/stats`;
+  try {
+    return parseFloorStats(await osGetWithPublicFallback(path, apiKey));
+  } catch (error) {
+    if (error instanceof OpenSeaError && (error.reason === "not_found" || error.reason === "rate")) throw error;
+    return { floor: null, oneDaySales: null };
+  }
+}
+
+export function parseFloorStats(body: Record<string, unknown>): FloorStats {
+  const total =
+    body.total && typeof body.total === "object" ? (body.total as Record<string, unknown>) : {};
+  let oneDaySales: number | null = null;
+  if (Array.isArray(body.intervals)) {
+    for (const item of body.intervals) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as { interval?: unknown; sales?: unknown };
+      if (row.interval === "one_day" && typeof row.sales === "number" && row.sales >= 0) oneDaySales = row.sales;
+    }
+  }
+  const symbol = typeof total.floor_price_symbol === "string" ? total.floor_price_symbol : null;
+  const floor = amountFromDecimal(total.floor_price, symbol);
+  return { floor: floor && floor.units > 0n ? floor : null, oneDaySales };
+}
+
+/**
+ * One page of a collection's active listings, cheapest first.
+ * GET /api/v2/listings/collection/{slug}/best
+ */
+export async function fetchBestListingsPage(
+  slug: string,
+  apiKey: string,
+  cursor: string | null,
+): Promise<{ listings: unknown[]; next: string | null }> {
+  const params = new URLSearchParams({ limit: "100" });
+  if (cursor) params.set("next", cursor);
+  const body = await osGetWithPublicFallback(
+    `/api/v2/listings/collection/${encodeURIComponent(slug)}/best?${params.toString()}`,
+    apiKey,
+  );
+  const listings = Array.isArray(body.listings) ? body.listings : [];
+  const next = typeof body.next === "string" && body.next.length > 0 ? body.next : null;
+  return { listings, next };
+}
+
+/**
+ * Collection sale events since a unix time, newest first, up to maxPages of 200.
+ * GET /api/v2/events/collection/{slug}?event_type=sale&after=...
+ */
+export async function fetchCollectionSales(
+  slug: string,
+  apiKey: string,
+  afterUnix: number,
+  maxPages: number,
+): Promise<ActivityPage> {
+  const events: RawEvent[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const params = new URLSearchParams({ event_type: "sale", limit: "200", after: String(Math.floor(afterUnix)) });
+    if (cursor) params.set("next", cursor);
+    const body = await osGet(`/api/v2/events/collection/${encodeURIComponent(slug)}?${params.toString()}`, apiKey);
+    const parsed = readEvents(body);
+    events.push(...parsed.items);
+    if (!parsed.next) return { events, partial: false };
+    cursor = parsed.next;
+  }
+  return { events, partial: true };
+}
+
+/**
+ * One page of the NFTs a wallet holds on one chain, every collection.
+ * GET /api/v2/chain/{chain}/account/{address}/nfts
+ */
+export async function fetchAccountNftsPage(
+  address: string,
+  chain: string,
+  apiKey: string,
+  cursor: string | null,
+): Promise<{ nfts: unknown[]; next: string | null }> {
+  const params = new URLSearchParams({ limit: "200" });
+  if (cursor) params.set("next", cursor);
+  const body = await osGet(
+    `/api/v2/chain/${encodeURIComponent(chain)}/account/${encodeURIComponent(address.toLowerCase())}/nfts?${params.toString()}`,
+    apiKey,
+  );
+  const nfts = Array.isArray(body.nfts) ? body.nfts : [];
+  const next = typeof body.next === "string" && body.next.length > 0 ? body.next : null;
+  return { nfts, next };
 }
 
 async function fetchChainHoldings(
