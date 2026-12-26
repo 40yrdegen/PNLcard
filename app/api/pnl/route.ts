@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { HttpError } from "@/lib/http-error";
+import { SHARED_CACHE, errorResponse, jsonError, siteRateLimited } from "@/lib/api-response";
 import { loadPnl } from "@/lib/load-pnl";
 import { MAX_WALLETS, parseAddressList, parseCollectionSlug } from "@/lib/parse";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
@@ -8,10 +8,7 @@ export async function GET(request: Request) {
   await connection();
   const retryAfter = rateLimit(clientIp(request));
   if (retryAfter != null) {
-    return new Response(JSON.stringify({ error: "Too many requests. Slow down." }), {
-      status: 429,
-      headers: { "content-type": "application/json", "retry-after": String(retryAfter) },
-    });
+    return siteRateLimited(retryAfter);
   }
   const url = new URL(request.url);
   const addressInput = url.searchParams.getAll("address").join(",");
@@ -42,18 +39,12 @@ export async function GET(request: Request) {
 
   try {
     const card = await loadPnl({ addresses: parsed.addresses, slug, apiKey });
+    // Same wallets and collection give the same card for a couple of minutes,
+    // so the CDN can answer repeat lookups without another round of OpenSea calls.
     return Response.json(card, {
-      headers: { "Cache-Control": "private, no-store" },
+      headers: { "Cache-Control": SHARED_CACHE },
     });
   } catch (error) {
-    if (error instanceof HttpError) {
-      return jsonError(error.message, error.status);
-    }
-    console.error("pnl route failed", error instanceof Error ? error.name : "error");
-    return jsonError("Could not build this card. Try again in a moment.", 502);
+    return errorResponse(error, "pnl route");
   }
-}
-
-function jsonError(message: string, status: number) {
-  return Response.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
 }

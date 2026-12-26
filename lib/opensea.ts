@@ -2,6 +2,7 @@ import { HttpError } from "./http-error";
 import { currencyFromUnknown } from "./normalize";
 import { decimalToWei, numberToWei } from "./money";
 import { httpsUrl } from "./parse";
+import { retryAfterMs } from "./retry-after";
 import type { EthCurrency, RawEvent } from "./types";
 
 const BASE = "https://api.opensea.io";
@@ -11,13 +12,20 @@ export type OpenSeaReason = "auth" | "not_found" | "rate" | "unavailable";
 
 export class OpenSeaError extends HttpError {
   readonly reason: OpenSeaReason;
+  /** For reason "rate": how long OpenSea asked us to wait, when it said. */
+  readonly retryAfterSeconds: number | null;
 
-  constructor(message: string, status: number, reason: OpenSeaReason) {
+  constructor(message: string, status: number, reason: OpenSeaReason, retryAfterSeconds: number | null = null) {
     super(message, status);
     this.name = "OpenSeaError";
     this.reason = reason;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
+
+// Longest single wait we will sit through inside one request when OpenSea says 429.
+// Anything longer goes back to the user as a wait message.
+const MAX_RATE_WAIT_MS = 5_000;
 
 export type CollectionInfo = {
   name: string;
@@ -52,7 +60,8 @@ export async function fetchStats(slug: string, apiKey: string): Promise<StatsInf
     const body = await osGetWithPublicFallback(path, apiKey);
     return parseStats(body);
   } catch (error) {
-    if (error instanceof OpenSeaError && error.reason === "not_found") throw error;
+    // A rate limit is passed up so the user sees a wait, not a card with a missing floor.
+    if (error instanceof OpenSeaError && (error.reason === "not_found" || error.reason === "rate")) throw error;
     return { floorWei: null, salesCount: null, source: null };
   }
 }
@@ -219,6 +228,7 @@ async function osGetWithPublicFallback(path: string, apiKey: string): Promise<Re
 async function osGet(path: string, apiKey: string | null): Promise<Record<string, unknown>> {
   let lastStatus = 502;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
+    let delayMs = 200 * attempt;
     try {
       const headers: Record<string, string> = { accept: "application/json" };
       if (apiKey) headers["x-api-key"] = apiKey;
@@ -232,10 +242,20 @@ async function osGet(path: string, apiKey: string | null): Promise<Record<string
         return body as Record<string, unknown>;
       }
       lastStatus = response.status;
-      const retryable = response.status === 401 || response.status === 403 || response.status === 429 || response.status >= 500;
-      const allowed = response.status === 401 || response.status === 403 ? 2 : 3;
-      if (!retryable || attempt >= allowed) {
-        throw failure(response.status);
+      if (response.status === 429) {
+        // Back off for as long as OpenSea asks. If that is longer than we can hold
+        // the request open, stop now and tell the user how long to wait.
+        const waitMs = retryAfterMs(response.headers);
+        if (attempt >= 3 || (waitMs != null && waitMs > MAX_RATE_WAIT_MS)) {
+          throw failure(429, waitMs == null ? null : Math.ceil(waitMs / 1000));
+        }
+        delayMs = waitMs ?? 1_000 * attempt;
+      } else {
+        const retryable = response.status === 401 || response.status === 403 || response.status >= 500;
+        const allowed = response.status === 401 || response.status === 403 ? 2 : 3;
+        if (!retryable || attempt >= allowed) {
+          throw failure(response.status);
+        }
       }
     } catch (error) {
       if (error instanceof OpenSeaError) throw error;
@@ -243,12 +263,12 @@ async function osGet(path: string, apiKey: string | null): Promise<Record<string
         throw new OpenSeaError("Could not reach OpenSea. Try again in a moment.", 502, "unavailable");
       }
     }
-    await sleep(200 * attempt);
+    await sleep(delayMs);
   }
   throw failure(lastStatus);
 }
 
-function failure(status: number): OpenSeaError {
+function failure(status: number, retryAfterSeconds: number | null = null): OpenSeaError {
   if (status === 401 || status === 403) {
     return new OpenSeaError("OpenSea rejected the API key for this request.", 502, "auth");
   }
@@ -256,7 +276,7 @@ function failure(status: number): OpenSeaError {
     return new OpenSeaError("No OpenSea collection matches that slug.", 404, "not_found");
   }
   if (status === 429) {
-    return new OpenSeaError("OpenSea rate-limited this request. Wait a minute and try again.", 502, "rate");
+    return new OpenSeaError("OpenSea is rate limiting lookups right now.", 503, "rate", retryAfterSeconds);
   }
   if (status === 400) {
     return new OpenSeaError("OpenSea rejected that collection or wallet.", 400, "unavailable");
