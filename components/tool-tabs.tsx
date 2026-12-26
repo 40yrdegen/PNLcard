@@ -1,12 +1,12 @@
 import Link from "next/link";
 
-export type ToolKey = "pnl" | "playbook" | "mover";
+export type ToolKey = "pnl" | "playbook" | "mover" | "bag";
 
-// Bag joins this list when it ships. No dead tabs until then.
 const TOOLS: { key: ToolKey; href: string; label: string }[] = [
   { key: "pnl", href: "/", label: "PnL card" },
   { key: "playbook", href: "/playbook", label: "Mint Playbook" },
   { key: "mover", href: "/mover", label: "Floor Mover" },
+  { key: "bag", href: "/bag", label: "Robinhood Bag" },
 ];
 
 export function ToolTabs({ active }: { active: ToolKey }) {
