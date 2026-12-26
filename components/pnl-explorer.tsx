@@ -1,8 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CardActions } from "@/components/card-actions";
 import { CARD_HEIGHT, CARD_WIDTH, EmptyCard, PnlCardView } from "@/components/pnl-card";
+import { ToolTabs } from "@/components/tool-tabs";
+import { pnlCaption } from "@/lib/captions";
 import { MAX_WALLETS, parseAddress, parseAddressList, parseCollectionSlug, shortAddress } from "@/lib/parse";
+import { fetchPnlCard, waitText } from "@/lib/pnl-client";
 import type { PnlCard } from "@/lib/types";
 
 export function PnlExplorer() {
@@ -12,8 +16,7 @@ export function PnlExplorer() {
   const [card, setCard] = useState<PnlCard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [copiedImage, setCopiedImage] = useState(false);
+  const [busy, setBusy] = useState<{ title: string; detail: string } | null>(null);
   const [hideImage, setHideImage] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -33,25 +36,22 @@ export function PnlExplorer() {
     abortRef.current = controller;
     setLoading(true);
     setError(null);
+    setBusy(null);
     setCard(null);
-    setCopied(false);
     try {
       const parsedWallets = parseAddressList(addressValue).addresses;
-      const params = new URLSearchParams({
-        collection: collectionValue.trim(),
-      });
-      for (const wallet of parsedWallets) params.append("address", wallet);
-      const response = await fetch(`/api/pnl?${params.toString()}`, { signal: controller.signal });
-      const body = (await response.json().catch(() => null)) as { error?: string } | PnlCard | null;
-      if (!response.ok) {
-        setError(body && "error" in body && body.error ? body.error : "Could not build this card.");
+      const result = await fetchPnlCard(parsedWallets, collectionValue, controller.signal);
+      if (!result.ok) {
+        setError(result.message);
+        if (result.rateLimited) {
+          setBusy({
+            title: "Lookups are busy.",
+            detail: result.retryAfter == null ? "Try again in a minute." : `Try again in ${waitText(result.retryAfter)}.`,
+          });
+        }
         return;
       }
-      if (!body || !("wallet" in body)) {
-        setError("OpenSea returned an unexpected response.");
-        return;
-      }
-      setCard(body);
+      setCard(result.card);
       requestAnimationFrame(() => {
         previewRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
@@ -92,72 +92,9 @@ export function PnlExplorer() {
     return () => observer.disconnect();
   }, []);
 
-  async function renderPng(dropImage = false): Promise<string | null> {
-    const node = cardRef.current;
-    if (!node) return null;
-    if (dropImage) setHideImage(true);
-    await document.fonts.ready;
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-    try {
-      const { toPng } = await import("html-to-image");
-      return await toPng(node, {
-        width: CARD_WIDTH,
-        height: CARD_HEIGHT,
-        pixelRatio: 2,
-        cacheBust: true,
-        backgroundColor: "#070a08",
-        style: { transform: "none", margin: "0" },
-      });
-    } catch {
-      if (!dropImage) return renderPng(true);
-      return null;
-    } finally {
-      setHideImage(false);
-    }
-  }
-
-  async function download() {
-    const dataUrl = await renderPng();
-    if (!dataUrl) {
-      setError("Could not export the PNG. Try again.");
-      return;
-    }
-    const link = document.createElement("a");
-    link.href = dataUrl;
-    link.download = `pnl-${card?.collection.slug ?? "card"}.png`;
-    link.click();
-  }
-
-  async function copyImage() {
-    try {
-      // Safari requires the ClipboardItem to be created synchronously with a
-      // promise for the blob, so the render happens inside the promise.
-      const blobPromise = (async () => {
-        const dataUrl = await renderPng();
-        if (!dataUrl) throw new Error("render failed");
-        const response = await fetch(dataUrl);
-        return response.blob();
-      })();
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })]);
-      setCopiedImage(true);
-      window.setTimeout(() => setCopiedImage(false), 2000);
-    } catch {
-      setError("Could not copy the image. Download it instead.");
-    }
-  }
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError("Could not copy the link.");
-    }
-  }
-
   return (
     <main className="mx-auto flex w-full max-w-[640px] flex-col px-4 py-5">
+      <ToolTabs active="pnl" />
       <header>
         <h1 className="font-display text-3xl font-semibold tracking-normal text-[#f4f7ef]">
           What did this wallet make?
@@ -260,7 +197,7 @@ export function PnlExplorer() {
             {card ? (
               <PnlCardView card={card} cardRef={cardRef} hideImage={hideImage} />
             ) : (
-              <EmptyCard loading={loading} />
+              <EmptyCard loading={loading} title={busy?.title} detail={busy?.detail} />
             )}
           </div>
         </div>
@@ -268,29 +205,15 @@ export function PnlExplorer() {
       </div>
 
       {card ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => void copyImage()}
-            className="h-10 rounded-xl bg-[#d6ff4a] px-4 text-sm font-semibold text-[#07140a]"
-          >
-            {copiedImage ? "Image copied" : "Copy image"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void download()}
-            className="h-10 rounded-xl border border-[#d6ff4a]/50 px-4 text-sm font-semibold text-[#d6ff4a]"
-          >
-            Download card as PNG
-          </button>
-          <button
-            type="button"
-            onClick={() => void copyLink()}
-            className="h-10 rounded-xl border border-[#243028] px-4 text-sm text-[#f4f7ef]"
-          >
-            {copied ? "Link copied" : "Copy share link"}
-          </button>
-        </div>
+        <CardActions
+          cardRef={cardRef}
+          renderKey={`${card.collection.slug}:${card.wallet.address}:${card.totalWei ?? "none"}`}
+          fileName={`pnl-${card.collection.slug}.png`}
+          caption={pnlCaption(card.collection.name, card.totalWei)}
+          shareUrl={() => window.location.href}
+          onHideImage={setHideImage}
+          onError={setError}
+        />
       ) : null}
 
       {card && card.notes.length > 0 ? (
